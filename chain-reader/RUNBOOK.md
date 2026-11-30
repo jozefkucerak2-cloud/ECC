@@ -17,7 +17,20 @@ Tento dokument rozlišuje, čo je **reálne** (reťaz Solana + Helius), čo je *
 
 **Čo nerobíme:** vymýšľať PnL bez swapov, kopírovať smažky, posielať tx na sieť (zatiaľ).
 
-**Leaderboard:** najprv **stabilný profík** (30 vzoriek, buy/sell), potom **zoradenie podľa priemer PnL a max kola** z reťaze. Kopíra sa len profík s **≥3 uzavretými pármi** a **kladným priemer PnL**.
+**Leaderboard:** stabilný profík (30+ vzoriek) + **zoradenie podľa PnL** (priemer a max kolo z buy→sell na minte).
+
+**História PnL:** čítač po dosiahnutí 30 swapov **neskončí** — doťahuje staršie podpisy až k **90** čistým swapom na peňaženku (ak reťaz dovolí).
+
+**Prah kopíry (analytik/skeptik):**
+
+| Prah | Hodnota |
+|------|---------|
+| Uzavreté páry | ≥ 3 |
+| Priemer PnL | ≥ **5 %** |
+| Max kolo | ≥ **30 %** |
+| Sviežosť signálu | ≤ 60 s |
+
+**Paper / live:** kopíra je **len v knihe**; `sendTransaction` je zablokovaný.
 
 ## CEO — čo produkt dnes robí
 

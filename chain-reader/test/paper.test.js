@@ -111,7 +111,7 @@ test('the agent ladder ranks a filling wallet and prices the paper stake at 100 
   assert.equal(ladder[0].need, 30);
   assert.equal(ladder[0].qualified, false);
   assert.equal(ladder[0].stakeUsd, 100);
-  assert.equal(ladder[0].reason, 'agenti zbierajú vzorku');
+  assert.match(ladder[0].reason, /vzorku|PnL históriu/);
   assert.equal(opened.ledger.mode, 'paper');
 });
 
@@ -543,10 +543,16 @@ test('there is no read without a public address or while kill holds', () => {
   assert.equal(readTarget(haltLedger(emptyLedger()), NOW, OUR, PROGRAM), null);
 });
 
-test('a fresh full sample has no wallet to reread and a stale one is only the tip', () => {
+test('a fresh full sample keeps deepening PnL history until 90 and a stale one is only the tip', () => {
   const full = runCycle(emptyLedger(), { trades: proTrades(30) }, NOW, OUR);
-  assert.equal(focusAddress(full.ledger, NOW), null);
-  const stale = focusAddress(full.ledger, NOW + 120);
+  const deepening = focusAddress(full.ledger, NOW);
+  assert.equal(deepening.address, 'WalletA');
+  assert.equal(deepening.tip, false);
+  const deep = runCycle(full.ledger, {
+    trades: proTrades(60).map((t) => ({ ...t, signature: `deep-${t.signature}` })),
+  }, NOW, OUR);
+  assert.equal(focusAddress(deep.ledger, NOW), null);
+  const stale = focusAddress(deep.ledger, NOW + 120);
   assert.equal(stale.address, 'WalletA');
   assert.equal(stale.tip, true);
   assert.equal(stale.before, null);
@@ -565,7 +571,7 @@ test('a stored trade list becomes a capped wallet and the next read follows it',
   assert.equal(rotated.ledger.wallets.WalletA.seen.length, LIMITS.seenCap);
   assert.equal(rotated.ledger.wallets.WalletA.last.signature, 'newer');
   const full = runCycle(emptyLedger(), { trades: proTrades(30) }, NOW, OUR);
-  assert.equal(focusAddress(full.ledger, NOW), null);
+  assert.equal(focusAddress(full.ledger, NOW).address, 'WalletA');
 });
 
 test('the credit cycle resets after 30 days and keeps the key out of the book', () => {

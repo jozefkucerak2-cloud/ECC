@@ -22,6 +22,12 @@ const LIMITS = Object.freeze({
   junkMintSprayRatio: 0.7,
   /** Min. uzavretých buy→sell párov na reťazi pred dôveryhodným PnL v rebríčku. */
   minWalletClosedPairs: 3,
+  /** Koľko čistých swapov na peňaženku ešte čítač doťahuje kvôli PnL (staršie stránky). */
+  pnlHistoryMinClassified: 90,
+  /** Kopíra len ak priemer uzavretých kôl ≥ 5 % (500 bps). */
+  minAvgRoundBpsForCopy: 500,
+  /** Kopíra len ak aspoň jedno uzavreté kolo ≥ 30 % (3000 bps). */
+  minPeakRoundBpsForCopy: 3000,
 });
 
 const PUBLIC_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -104,6 +110,8 @@ function traderLadder(ledger, nowSeconds) {
         address: row.address,
         classified: row.classified,
         need: LIMITS.minTraderSamples,
+        historyTarget: walletHistoryTarget(row),
+        historyProgress: row.classified,
         buys: row.buys || 0,
         sells: row.sells || 0,
         uniqueMints: uniqueMintCount(row.mints),
@@ -134,9 +142,17 @@ function ladderReason(row, fresh, nowSeconds) {
     const best = peak == null ? '' : ` · max kolo ${peak >= 0 ? '+' : ''}${peak} %`;
     return `overený profík${pnl}${best} · paper ${LIMITS.paperStakeUsd} USD`;
   }
+  if (row.classified < walletHistoryTarget(row)) {
+    return `dopĺňame PnL históriu ${row.classified}/${walletHistoryTarget(row)}`;
+  }
   if (row.classified >= LIMITS.minTraderSamples) {
     if (tier === 'rising') {
       return fresh ? 'stabilizuje sa, čaká na finálne overenie' : 'má 30, čaká na čerstvý signál';
+    }
+    const avg = bpsToPct(row.avgRoundBps);
+    const peak = bpsToPct(row.peakRoundBps);
+    if (avg != null && peak != null && (row.avgRoundBps < LIMITS.minAvgRoundBpsForCopy || (row.peakRoundBps || 0) < LIMITS.minPeakRoundBpsForCopy)) {
+      return `PnL pod prahom kopíry (priemer ${avg} %, max ${peak} %)`;
     }
     return '30 vzoriek, ale nie je stabilný profík';
   }
@@ -149,10 +165,22 @@ function ladderReason(row, fresh, nowSeconds) {
   return 'agenti zbierajú vzorku';
 }
 
+function walletHistoryTarget(row) {
+  const classified = row && row.classified ? row.classified : 0;
+  if (classified >= LIMITS.minTraderSamples) {
+    return LIMITS.pnlHistoryMinClassified;
+  }
+  return LIMITS.minTraderSamples;
+}
+
 function focusAddress(raw, nowSeconds) {
   const ledger = loadLedger(raw);
   const rows = rankWallets(ledger.wallets);
-  const filling = rows.filter((row) => row.classified < LIMITS.minTraderSamples && !row.exhausted && proTier(row) !== 'junk');
+  const filling = rows.filter((row) => (
+    row.classified < walletHistoryTarget(row)
+    && !row.exhausted
+    && proTier(row) !== 'junk'
+  ));
   if (filling.length > 0) {
     return { address: filling[0].address, seen: skipSet(filling[0]), before: filling[0].cursor, tip: false };
   }
@@ -563,12 +591,15 @@ function proVerified(row, nowSeconds) {
   const fresh = Number.isFinite(age) && age >= 0 && age <= LIMITS.maxEventAgeSec;
   const closed = row.closedPairs || 0;
   const avgBps = Number.isFinite(row.avgRoundBps) ? row.avgRoundBps : null;
+  const peakBps = Number.isFinite(row.peakRoundBps) ? row.peakRoundBps : null;
   return row.classified >= LIMITS.minTraderSamples
     && fresh
     && Boolean(row.last && row.last.mint)
     && closed >= LIMITS.minWalletClosedPairs
     && avgBps != null
-    && avgBps > 0;
+    && avgBps >= LIMITS.minAvgRoundBpsForCopy
+    && peakBps != null
+    && peakBps >= LIMITS.minPeakRoundBpsForCopy;
 }
 
 function pickCopySource(wallets, nowSeconds, ledger) {
@@ -653,6 +684,14 @@ function review(best, nowSeconds) {
     return { veto: true, note: 'veto: udalosť je staršia ako 60 s' };
   }
   if (!proVerified(best, nowSeconds)) {
+    const peak = bpsToPct(best.peakRoundBps);
+    const avg = bpsToPct(best.avgRoundBps);
+    if ((best.peakRoundBps || 0) < LIMITS.minPeakRoundBpsForCopy || (best.avgRoundBps || 0) < LIMITS.minAvgRoundBpsForCopy) {
+      return {
+        veto: true,
+        note: `veto: PnL pod prahom (priemer ${avg == null ? '—' : avg} %, max ${peak == null ? '—' : peak} %, treba ${LIMITS.minAvgRoundBpsForCopy / 100}/${LIMITS.minPeakRoundBpsForCopy / 100} %)`,
+      };
+    }
     return { veto: true, note: 'veto: nie je overený stabilný profík' };
   }
   if (Number.isInteger(last.blockTime) && Number.isInteger(nowSeconds) && nowSeconds < last.blockTime) {
@@ -1044,6 +1083,7 @@ module.exports = {
   rankProWallets,
   proTier,
   proVerified,
+  walletHistoryTarget,
   focusAddress,
   readTarget,
   ordersOnDay,
