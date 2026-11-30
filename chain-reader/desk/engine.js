@@ -478,7 +478,13 @@ var EliteEngine = (() => {
         paperUnits: 1,
         paperUsd: 50,
         stopBps: 1500,
-        seenCap: 120
+        seenCap: 120,
+        proMinBuys: 10,
+        proMinSells: 5,
+        proMaxUniqueMints: 12,
+        proMinMintFocus: 2,
+        junkMinBuysNoSell: 8,
+        junkMintSprayRatio: 0.7
       });
       var PUBLIC_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
       function emptyLedger() {
@@ -538,41 +544,53 @@ var EliteEngine = (() => {
       }
       function traderLadder(ledger, nowSeconds) {
         const now = Number.isInteger(nowSeconds) ? nowSeconds : null;
-        return rankWallets(loadLedger(ledger).wallets).slice(0, 8).map((row, index) => {
+        return rankProWallets(loadLedger(ledger).wallets).filter((row) => proTier(row) !== "junk").slice(0, 8).map((row, index) => {
           const age = now == null || !row.last ? null : tradeAge(row.last, now);
           const fresh = age != null && Number.isFinite(age) && age >= 0 && age <= LIMITS.maxEventAgeSec;
-          const qualified = row.classified >= LIMITS.minTraderSamples && fresh && Boolean(row.last && row.last.mint);
+          const qualified = proVerified(row, nowSeconds);
           return {
             rank: index + 1,
             address: row.address,
             classified: row.classified,
             need: LIMITS.minTraderSamples,
+            buys: row.buys || 0,
+            sells: row.sells || 0,
+            uniqueMints: uniqueMintCount(row.mints),
+            tier: proTier(row),
+            proScore: proScore(row),
             side: row.last ? row.last.side : null,
             mint: row.last ? row.last.mint : null,
             lastSignature: row.last ? row.last.signature : null,
             ageSec: age != null && Number.isFinite(age) ? age : null,
             qualified,
             stakeUsd: LIMITS.paperUsd,
-            reason: ladderReason(row, fresh)
+            reason: ladderReason(row, fresh, nowSeconds)
           };
         });
       }
-      function ladderReason(row, fresh) {
-        if (row.classified >= LIMITS.minTraderSamples && fresh) {
-          return "pripraven\xFD na paper 50 USD";
+      function ladderReason(row, fresh, nowSeconds) {
+        const tier = proTier(row);
+        if (proVerified(row, nowSeconds)) {
+          return "overen\xFD prof\xEDk \xB7 pripraven\xFD na paper 50 USD";
         }
         if (row.classified >= LIMITS.minTraderSamples) {
-          return "\u010Dak\xE1 na \u010Derstv\xFD sign\xE1l";
+          if (tier === "rising") {
+            return fresh ? "stabilizuje sa, \u010Dak\xE1 na fin\xE1lne overenie" : "m\xE1 30, \u010Dak\xE1 na \u010Derstv\xFD sign\xE1l";
+          }
+          return "30 vzoriek, ale nie je stabiln\xFD prof\xEDk";
         }
         if (row.exhausted) {
           return "hist\xF3ria vy\u010Derpan\xE1 pred 30";
+        }
+        if (tier === "rising") {
+          return "s\u013Eubn\xFD prof\xEDk, agenti dopl\u0148uj\xFA d\xE1ta";
         }
         return "agenti zbieraj\xFA vzorku";
       }
       function focusAddress(raw, nowSeconds) {
         const ledger = loadLedger(raw);
         const rows = rankWallets(ledger.wallets);
-        const filling = rows.filter((row) => row.classified < LIMITS.minTraderSamples && !row.exhausted);
+        const filling = rows.filter((row) => row.classified < LIMITS.minTraderSamples && !row.exhausted && proTier(row) !== "junk");
         if (filling.length > 0) {
           return { address: filling[0].address, seen: skipSet(filling[0]), before: filling[0].cursor, tip: false };
         }
@@ -614,8 +632,8 @@ var EliteEngine = (() => {
           wallets: markExamined(wallets, observation),
           programSeen: rememberProgram(ledger.programSeen, observation)
         };
-        const best = rankWallets(ledger.wallets)[0] || null;
-        const analyst = propose(best);
+        const best = copyCandidate(ledger.wallets, nowSeconds, ledger);
+        const analyst = propose(best, nowSeconds);
         const skeptic = review(best, nowSeconds);
         const copy = skeptic.veto ? null : analyst.order;
         const stopped = applyStops(ledger, incoming, nowSeconds);
@@ -634,7 +652,7 @@ var EliteEngine = (() => {
           { role: "evaluator", note: judgement.verdict },
           { role: "notifier", note: ledger.notice }
         ];
-        const decision = stopped.closed ? "paper stop zatvoril poz\xEDciu v knihe" : skeptic.veto ? skeptic.note : executed.note;
+        const decision = stopped.closed ? "paper stop zatvoril poz\xEDciu v knihe" : ledger.halted && !risk.approved ? risk.note : skeptic.veto ? skeptic.note : executed.note;
         return { ledger, events, decision };
       }
       function walletsFromTrades(trades) {
@@ -648,12 +666,18 @@ var EliteEngine = (() => {
           const seen = Array.isArray(row.seen) ? row.seen.filter((item) => typeof item === "string").slice(0, LIMITS.seenCap) : [];
           const skip = Array.isArray(row.skip) ? row.skip.filter((item) => typeof item === "string").slice(0, LIMITS.seenCap) : [];
           const classified = Number.isInteger(row.classified) ? row.classified : seen.length;
+          const mints = row.mints && typeof row.mints === "object" && !Array.isArray(row.mints) ? { ...row.mints } : {};
+          const buys = Number.isInteger(row.buys) ? row.buys : 0;
+          const sells = Number.isInteger(row.sells) ? row.sells : 0;
           return {
             ...wallets,
             [address]: {
               classified,
               seen,
               skip,
+              mints,
+              buys,
+              sells,
               cursor: typeof row.cursor === "string" && row.cursor ? row.cursor : null,
               exhausted: Boolean(row.exhausted),
               last: row.last && typeof row.last === "object" ? { ...row.last } : null
@@ -674,10 +698,17 @@ var EliteEngine = (() => {
         }
         const seen = rememberSignature(prior.seen, trade.signature);
         const last = !prior.last || (trade.blockTime || 0) >= (prior.last.blockTime || 0) ? compactTrade(trade) : prior.last;
+        const mints = { ...prior.mints || {} };
+        if (typeof trade.mint === "string" && trade.mint) {
+          mints[trade.mint] = (mints[trade.mint] || 0) + 1;
+        }
         return {
           ...wallets,
           [trade.address]: {
             classified: prior.classified + 1,
+            buys: (prior.buys || 0) + (trade.side === "buy" ? 1 : 0),
+            sells: (prior.sells || 0) + (trade.side === "sell" ? 1 : 0),
+            mints,
             seen,
             skip: prior.skip,
             cursor: prior.cursor,
@@ -687,7 +718,17 @@ var EliteEngine = (() => {
         };
       }
       function blankWallet() {
-        return { classified: 0, seen: [], skip: [], cursor: null, exhausted: false, last: null };
+        return {
+          classified: 0,
+          buys: 0,
+          sells: 0,
+          mints: {},
+          seen: [],
+          skip: [],
+          cursor: null,
+          exhausted: false,
+          last: null
+        };
       }
       function markExamined(wallets, observation) {
         if (!observation || typeof observation.address !== "string" || observation.address === observation.programId) {
@@ -758,19 +799,109 @@ var EliteEngine = (() => {
         };
       }
       function rankWallets(wallets) {
+        return walletRows(wallets).sort((a, b) => b.classified - a.classified || a.address.localeCompare(b.address));
+      }
+      function rankProWallets(wallets) {
+        return walletRows(wallets).filter((row) => proTier(row) !== "junk").sort((a, b) => proScore(b) - proScore(a) || b.classified - a.classified || a.address.localeCompare(b.address));
+      }
+      function walletRows(wallets) {
         return Object.entries(wallets).map(([address, row]) => ({
           address,
           classified: row.classified,
+          buys: row.buys || 0,
+          sells: row.sells || 0,
+          mints: row.mints || {},
           seen: row.seen,
           skip: row.skip || [],
           cursor: row.cursor || null,
           exhausted: Boolean(row.exhausted),
           last: row.last
-        })).sort((a, b) => b.classified - a.classified || a.address.localeCompare(b.address));
+        }));
       }
-      function propose(best) {
+      function uniqueMintCount(mints) {
+        return Object.keys(mints || {}).length;
+      }
+      function proTier(row) {
+        const classified = row.classified || 0;
+        if (classified === 0) {
+          return "empty";
+        }
+        const buys = row.buys || 0;
+        const sells = row.sells || 0;
+        const unique = uniqueMintCount(row.mints);
+        if (classified >= LIMITS.junkMinBuysNoSell && sells === 0) {
+          return "junk";
+        }
+        if (classified >= 15 && unique > 0 && unique >= Math.ceil(classified * LIMITS.junkMintSprayRatio)) {
+          return "junk";
+        }
+        if (classified >= LIMITS.minTraderSamples && buys >= LIMITS.proMinBuys && sells >= LIMITS.proMinSells && unique > 0 && unique <= LIMITS.proMaxUniqueMints && classified / unique >= LIMITS.proMinMintFocus) {
+          return "pro";
+        }
+        if (sells > 0 && unique > 0 && unique <= Math.max(LIMITS.proMaxUniqueMints, Math.ceil(classified * 0.5))) {
+          return "rising";
+        }
+        return "watch";
+      }
+      function proScore(row) {
+        const classified = row.classified || 0;
+        const unique = uniqueMintCount(row.mints);
+        const focus = unique > 0 ? classified / unique : 0;
+        const balance = Math.min(row.buys || 0, row.sells || 0) / Math.max(row.buys || 1, row.sells || 1, 1);
+        const tierBoost = proTier(row) === "pro" ? 1e3 : proTier(row) === "rising" ? 200 : 0;
+        return tierBoost + classified * 10 + focus * 8 + balance * 25;
+      }
+      function proVerified(row, nowSeconds) {
+        if (!row || proTier(row) !== "pro") {
+          return false;
+        }
+        const age = tradeAge(row.last, nowSeconds);
+        const fresh = Number.isFinite(age) && age >= 0 && age <= LIMITS.maxEventAgeSec;
+        return row.classified >= LIMITS.minTraderSamples && fresh && Boolean(row.last && row.last.mint);
+      }
+      function pickCopySource(wallets, nowSeconds, ledger) {
+        const openSources = openSourcesFrom(ledger);
+        for (const row of rankProWallets(wallets)) {
+          if (openSources.has(row.address)) {
+            continue;
+          }
+          if (proVerified(row, nowSeconds)) {
+            return row;
+          }
+        }
+        return null;
+      }
+      function openSourcesFrom(ledger) {
+        return new Set(
+          (ledger && Array.isArray(ledger.positions) ? ledger.positions : []).map((position) => position.source)
+        );
+      }
+      function copyCandidate(wallets, nowSeconds, ledger) {
+        const openSources = openSourcesFrom(ledger);
+        const verified = pickCopySource(wallets, nowSeconds, ledger);
+        if (verified) {
+          return verified;
+        }
+        const junkRow = walletRows(wallets).find((row) => row.classified >= LIMITS.minTraderSamples && proTier(row) === "junk");
+        if (junkRow) {
+          return junkRow;
+        }
+        const rising = rankProWallets(wallets).find((row) => row.classified >= LIMITS.minTraderSamples && !openSources.has(row.address));
+        if (rising) {
+          return rising;
+        }
+        const ranked = rankWallets(wallets).find((row) => !openSources.has(row.address));
+        return ranked || null;
+      }
+      function propose(best, nowSeconds) {
         if (!best || best.classified < LIMITS.minTraderSamples || !best.last || !best.last.mint) {
           return { order: null, note: "menej ako 30 \u010Dist\xFDch obchodov jedn\xE9ho obchodn\xEDka" };
+        }
+        if (!proVerified(best, nowSeconds)) {
+          if (proTier(best) === "junk") {
+            return { order: null, note: "sma\u017Eka nie je v rebr\xED\u010Dku, kop\xEDruje sa len overen\xFD prof\xEDk" };
+          }
+          return { order: null, note: "30 vzoriek, ale bez overenia stability \u2014 len prof\xEDci id\xFA do paper kop\xEDry" };
         }
         const last = best.last;
         const entryPrice = priceOf(last);
@@ -801,6 +932,9 @@ var EliteEngine = (() => {
         if (tradeAge(last, nowSeconds) > LIMITS.maxEventAgeSec) {
           return { veto: true, note: "veto: udalos\u0165 je star\u0161ia ako 60 s" };
         }
+        if (!proVerified(best, nowSeconds)) {
+          return { veto: true, note: "veto: nie je overen\xFD stabiln\xFD prof\xEDk" };
+        }
         if (Number.isInteger(last.blockTime) && Number.isInteger(nowSeconds) && nowSeconds < last.blockTime) {
           return { veto: true, note: "veto: \u010Das udalosti je v bud\xFAcnosti" };
         }
@@ -813,14 +947,14 @@ var EliteEngine = (() => {
         return nowSeconds - last.blockTime;
       }
       function govern(order, ledger, nowSeconds, account) {
+        if (ledger.halted) {
+          return { approved: false, order: null, note: "kill dr\u017E\xED poz\xEDcie" };
+        }
         if (!order) {
           return { approved: false, order: null, note: "bez pr\xEDkazu" };
         }
         if (!PUBLIC_ADDRESS.test(String(account || ""))) {
           return { approved: false, order: null, note: "pripoj verejn\xFA adresu" };
-        }
-        if (ledger.halted) {
-          return { approved: false, order: null, note: "kill dr\u017E\xED poz\xEDcie" };
         }
         const id = orderId(account, order);
         if (ledger.orders.some((item) => item.id === id)) {
@@ -1088,15 +1222,18 @@ var EliteEngine = (() => {
       }
       function watchVerdict(row) {
         if (row.qualified) {
-          return "pripraven\xFD, \u010Fal\u0161\xED m\xF4\u017Ee navrhn\xFA\u0165 50 USD";
+          return "overen\xFD prof\xEDk, \u010Fal\u0161\xED m\xF4\u017Ee navrhn\xFA\u0165 50 USD";
         }
-        if (row.classified >= LIMITS.minTraderSamples) {
-          return "m\xE1 30, \u010Fal\u0161\xED \u010Dak\xE1 na \u010Derstv\xFD obchod";
+        if (row.tier === "pro" && row.classified >= LIMITS.minTraderSamples) {
+          return "prof\xEDk m\xE1 30, \u010Fal\u0161\xED \u010Dak\xE1 na \u010Derstv\xFD sign\xE1l";
+        }
+        if (row.tier === "rising") {
+          return "s\u013Eubn\xFD prof\xEDk, \u010Fal\u0161\xED dop\u013A\u0148a vzorku";
         }
         if (row.reason === "hist\xF3ria vy\u010Derpan\xE1 pred 30") {
           return "hist\xF3ria nesta\u010Dila, \u010Fal\u0161\xED ho nekop\xEDruje";
         }
-        return "sledujeme, \u010Fal\u0161\xED vyhodnot\xED pri 30";
+        return "sledujeme len \u010Dist\xFDch, junk je mimo rebr\xED\u010Dka";
       }
       function tradeVerdict(state, resultUsd) {
         if (state === "otvoren\xFD") {
@@ -1115,10 +1252,10 @@ var EliteEngine = (() => {
       }
       function deskVerdict(watched, summary, profitUsd, lossUsd) {
         if (watched.length === 0 && summary.closed === 0 && summary.open === 0) {
-          return "Rebr\xED\u010Dek je pr\xE1zdny. \u010Eal\u0161\xED vyhodnot\xED prv\xFD \u010Dist\xFD obchod.";
+          return "Rebr\xED\u010Dek prof\xEDkov je pr\xE1zdny. Junk a sma\u017Eky sa neukazuj\xFA. \u010Eal\u0161\xED \u010Dak\xE1 na stabiln\xE9 d\xE1ta.";
         }
-        const lead = watched[0] ? ` Vedie ${watched[0].classified}/${watched[0].need}.` : "";
-        return `Sledujeme ${walletCountLabel(watched.length)}.${lead} Zisk ${plainUsd(profitUsd)} USD, strata ${plainUsd(Math.abs(lossUsd))} USD, \u010Dist\xFD ${plainUsd(summary.realizedUsd)} USD. \u010Eal\u0161\xED vyhodnocuje ka\u017Ed\xFD uzavret\xFD paper obchod.`;
+        const lead = watched[0] ? ` Vedie ${watched[0].tier || "watch"} ${watched[0].classified}/${watched[0].need}, ${watched[0].sells || 0} predajov, ${watched[0].uniqueMints || 0} mintov.` : "";
+        return `Sledujeme ${walletCountLabel(watched.length)} overen\xFDch alebo s\u013Eubn\xFDch prof\xEDkov.${lead} Zisk ${plainUsd(profitUsd)} USD, strata ${plainUsd(Math.abs(lossUsd))} USD, \u010Dist\xFD ${plainUsd(summary.realizedUsd)} USD. Paper kop\xEDruje len overen\xE9ho prof\xEDka.`;
       }
       function walletCountLabel(count) {
         if (count === 1) {
@@ -1153,6 +1290,9 @@ var EliteEngine = (() => {
         haltLedger,
         releaseLedger,
         traderLadder,
+        rankProWallets,
+        proTier,
+        proVerified,
         focusAddress,
         readTarget,
         ordersOnDay,

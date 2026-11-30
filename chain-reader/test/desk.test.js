@@ -311,8 +311,9 @@ test('the ladder counts clean trades toward 30', () => {
   const review = desk.snapshot().book.review;
   assert.equal(review.watching.length, 1);
   assert.equal(review.watching[0].classified, 4);
-  assert.match(review.watching[0].verdict, /ďalší/);
+  assert.match(review.watching[0].verdict, /profík|čistých/);
   assert.match(review.verdict, /Sledujeme 1 peňaženku/);
+  assert.match(review.verdict, /profíkov/);
   assert.equal(JSON.stringify(review).includes(address), false);
 });
 

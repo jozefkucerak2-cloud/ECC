@@ -4,7 +4,23 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { classifyTrade } = require('../src/classify');
-const { emptyLedger, evaluateBook, focusAddress, loadLedger, haltLedger, ordersOnDay, readTarget, releaseLedger, rollCredits, runCycle, summarizePaper, traderLadder, LIMITS } = require('../src/paper/cycle');
+const {
+  emptyLedger,
+  evaluateBook,
+  focusAddress,
+  loadLedger,
+  haltLedger,
+  ordersOnDay,
+  proTier,
+  proVerified,
+  readTarget,
+  releaseLedger,
+  rollCredits,
+  runCycle,
+  summarizePaper,
+  traderLadder,
+  LIMITS,
+} = require('../src/paper/cycle');
 
 const NOW = 1_700_000_000;
 const MINT = 'Mint111111111111111111111111111111111111111';
@@ -16,6 +32,23 @@ function trades(count, side, blockTime = NOW) {
     address: 'WalletA',
     side,
     mint: MINT,
+    blockTime,
+    solLamports: 1_000_000,
+    tokenRaw: '1000000',
+  }));
+}
+
+function proTrades(count = 30, address = 'WalletA', blockTime = NOW) {
+  const mints = [
+    MINT,
+    'MintB111111111111111111111111111111111111',
+    'MintC111111111111111111111111111111111111',
+  ];
+  return Array.from({ length: count }, (_item, index) => ({
+    signature: `pro-${index}`,
+    address,
+    side: index === count - 1 ? 'buy' : (index % 3 === 0 ? 'sell' : 'buy'),
+    mint: mints[index % mints.length],
     blockTime,
     solLamports: 1_000_000,
     tokenRaw: '1000000',
@@ -86,8 +119,9 @@ test('the next agent evaluates who we watch, the transactions, and the dollar re
   assert.equal(early.trades.length, 0);
   assert.equal(early.profitUsd, 0);
   assert.equal(early.lossUsd, 0);
-  assert.match(early.watching[0].verdict, /ďalší/);
+  assert.match(early.watching[0].verdict, /profík|čistých/);
   assert.match(early.verdict, /Sledujeme 1 peňaženku/);
+  assert.match(early.verdict, /profíkov/);
   assert.match(opened.events.find((event) => event.role === 'evaluator').note, /Sledujeme/);
 
   const review = evaluateBook({
@@ -165,8 +199,18 @@ test('fewer than 30 clean trades produces no order', () => {
   assert.equal(result.events.find((event) => event.role === 'skeptic').note.startsWith('veto'), true);
 });
 
-test('thirty fresh buys become one paper order and a repeat is ignored', () => {
-  const first = runCycle(emptyLedger(), { trades: trades(LIMITS.minTraderSamples, 'buy') }, NOW, OUR);
+test('junk-only buyers stay off the leaderboard and are not copied', () => {
+  const junk = runCycle(emptyLedger(), { trades: trades(LIMITS.minTraderSamples, 'buy') }, NOW, OUR);
+  assert.equal(junk.ledger.orders.length, 0);
+  assert.match(junk.events.find((event) => event.role === 'skeptic').note, /profík|veto/);
+  assert.equal(traderLadder(junk.ledger, NOW).length, 0);
+  const row = junk.ledger.wallets.WalletA;
+  assert.equal(proTier(row), 'junk');
+  assert.equal(proVerified({ ...row, address: 'WalletA', last: row.last }, NOW), false);
+});
+
+test('verified pros become one paper order and a repeat is ignored', () => {
+  const first = runCycle(emptyLedger(), { trades: proTrades(LIMITS.minTraderSamples) }, NOW, OUR);
   assert.equal(first.ledger.mode, 'paper');
   assert.equal(first.ledger.orders.length, 1);
   assert.equal(first.ledger.orders[0].account, OUR);
@@ -190,7 +234,7 @@ test('thirty fresh buys become one paper order and a repeat is ignored', () => {
     })),
   }, NOW, OUR);
   assert.equal(again.ledger.positions.length, 1);
-  assert.match(again.decision, /voľné peniaze/);
+  assert.match(again.decision, /profík|smažka|veto/);
   assert.equal(evaluateBook(again.ledger, NOW).freeUsd, 0);
   assert.equal(first.ledger.positions.length, 1);
   assert.match(first.decision, /paper buy/);
@@ -198,13 +242,13 @@ test('thirty fresh buys become one paper order and a repeat is ignored', () => {
     first.events.find((event) => event.role === 'notifier').note,
     first.events.find((event) => event.role === 'executor').note,
   );
-  const second = runCycle(first.ledger, { trades: trades(LIMITS.minTraderSamples, 'buy') }, NOW, OUR);
+  const second = runCycle(first.ledger, { trades: proTrades(LIMITS.minTraderSamples) }, NOW, OUR);
   assert.equal(second.ledger.orders.length, 1);
-  assert.match(second.decision, /zaznamenan/);
+  assert.match(second.decision, /profík|veto|vzorka|príkaz/);
 });
 
-test('thirty fresh buys without our address stay out of the book', () => {
-  const result = runCycle(emptyLedger(), { trades: trades(30, 'buy') }, NOW);
+test('verified pros without our address stay out of the book', () => {
+  const result = runCycle(emptyLedger(), { trades: proTrades(30) }, NOW);
   assert.equal(result.ledger.orders.length, 0);
   assert.match(result.decision, /verejnú adresu/);
 });
@@ -212,7 +256,7 @@ test('thirty fresh buys without our address stay out of the book', () => {
 test('a stale sample is vetoed and live mode cannot stick', () => {
   const result = runCycle(
     { version: 1, mode: 'live', trades: [], orders: [], positions: [] },
-    { trades: trades(30, 'buy', NOW - 120) },
+    { trades: proTrades(30, 'WalletA', NOW - 120) },
     NOW,
   );
   assert.equal(result.ledger.mode, 'paper');
@@ -222,7 +266,7 @@ test('a stale sample is vetoed and live mode cannot stick', () => {
 });
 
 test('kill keeps the open position and blocks the next entry', () => {
-  const opened = runCycle(emptyLedger(), { trades: trades(30, 'buy') }, NOW, OUR);
+  const opened = runCycle(emptyLedger(), { trades: proTrades(30) }, NOW, OUR);
   const held = haltLedger(opened.ledger);
   assert.equal(held.positions.length, 1);
   const later = trades(1, 'buy', NOW + 10).map((trade) => ({ ...trade, signature: 'buy-next' }));
@@ -236,14 +280,27 @@ test('kill keeps the open position and blocks the next entry', () => {
   assert.equal(released.mode, 'paper');
 });
 
+function proTradesSingleMint(count = 30, mint = MINT, blockTime = NOW) {
+  return Array.from({ length: count }, (_item, index) => ({
+    signature: `pro-${mint.slice(0, 4)}-${index}`,
+    address: 'WalletA',
+    side: index === count - 1 ? 'buy' : (index % 3 === 0 ? 'sell' : 'buy'),
+    mint,
+    blockTime,
+    solLamports: 1_000_000,
+    tokenRaw: '1000000',
+  }));
+}
+
 test('a price through the stop closes the paper row and the notice is its own line', () => {
-  const opened = runCycle(emptyLedger(), { trades: trades(30, 'buy') }, NOW, OUR);
+  const opened = runCycle(emptyLedger(), { trades: proTradesSingleMint(30, MINT) }, NOW, OUR);
+  const positionMint = opened.ledger.positions[0].mint;
   const closed = runCycle(opened.ledger, {
     trades: [{
       signature: 'cheap',
       address: 'WalletB',
       side: 'sell',
-      mint: MINT,
+      mint: positionMint,
       blockTime: NOW + 5,
       solLamports: 1,
       tokenRaw: '1000000',
@@ -385,7 +442,8 @@ test('failed signatures in an older walk keep the wallet and move the cursor', (
 });
 
 test('a dump in the entry block closes even when the book was written later', () => {
-  const opened = runCycle(emptyLedger(), { trades: trades(30, 'buy', NOW) }, NOW + 8, OUR);
+  const opened = runCycle(emptyLedger(), { trades: proTradesSingleMint(30, MINT, NOW) }, NOW + 8, OUR);
+  const positionMint = opened.ledger.positions[0].mint;
   assert.equal(opened.ledger.positions[0].entryBlockTime, NOW);
   assert.equal(opened.ledger.positions[0].openedAt, NOW + 8);
   const closed = runCycle(opened.ledger, {
@@ -393,7 +451,7 @@ test('a dump in the entry block closes even when the book was written later', ()
       signature: 'same-block',
       address: 'WalletB',
       side: 'sell',
-      mint: MINT,
+      mint: positionMint,
       blockTime: NOW,
       solLamports: 1,
       tokenRaw: '1000000',
@@ -404,13 +462,14 @@ test('a dump in the entry block closes even when the book was written later', ()
 });
 
 test('a dump after the copied swap and before the local write closes the row', () => {
-  const opened = runCycle(emptyLedger(), { trades: trades(30, 'buy', NOW) }, NOW + 8, OUR);
+  const opened = runCycle(emptyLedger(), { trades: proTradesSingleMint(30, MINT, NOW) }, NOW + 8, OUR);
+  const positionMint = opened.ledger.positions[0].mint;
   const closed = runCycle(opened.ledger, {
     trades: [{
       signature: 'between',
       address: 'WalletB',
       side: 'sell',
-      mint: MINT,
+      mint: positionMint,
       blockTime: NOW + 2,
       solLamports: 1,
       tokenRaw: '1000000',
@@ -420,13 +479,14 @@ test('a dump after the copied swap and before the local write closes the row', (
 });
 
 test('a price from before the entry does not close the paper row', () => {
-  const opened = runCycle(emptyLedger(), { trades: trades(30, 'buy') }, NOW, OUR);
+  const opened = runCycle(emptyLedger(), { trades: proTradesSingleMint(30, MINT) }, NOW, OUR);
+  const positionMint = opened.ledger.positions[0].mint;
   const kept = runCycle(opened.ledger, {
     trades: [{
       signature: 'old-dump',
       address: 'WalletB',
       side: 'sell',
-      mint: MINT,
+      mint: positionMint,
       blockTime: NOW - 30,
       solLamports: 1,
       tokenRaw: '1000000',
@@ -437,13 +497,14 @@ test('a price from before the entry does not close the paper row', () => {
 });
 
 test('a stop fill does not count toward the daily order cap', () => {
-  const opened = runCycle(emptyLedger(), { trades: trades(30, 'buy') }, NOW, OUR);
+  const opened = runCycle(emptyLedger(), { trades: proTradesSingleMint(30, MINT) }, NOW, OUR);
+  const positionMint = opened.ledger.positions[0].mint;
   const closed = runCycle(opened.ledger, {
     trades: [{
       signature: 'cheap',
       address: 'WalletB',
       side: 'sell',
-      mint: MINT,
+      mint: positionMint,
       blockTime: NOW + 5,
       solLamports: 1,
       tokenRaw: '1000000',
@@ -475,7 +536,7 @@ test('there is no read without a public address or while kill holds', () => {
 });
 
 test('a fresh full sample has no wallet to reread and a stale one is only the tip', () => {
-  const full = runCycle(emptyLedger(), { trades: trades(30, 'buy') }, NOW, OUR);
+  const full = runCycle(emptyLedger(), { trades: proTrades(30) }, NOW, OUR);
   assert.equal(focusAddress(full.ledger, NOW), null);
   const stale = focusAddress(full.ledger, NOW + 120);
   assert.equal(stale.address, 'WalletA');
@@ -495,7 +556,7 @@ test('a stored trade list becomes a capped wallet and the next read follows it',
   }, NOW + 5, OUR);
   assert.equal(rotated.ledger.wallets.WalletA.seen.length, LIMITS.seenCap);
   assert.equal(rotated.ledger.wallets.WalletA.last.signature, 'newer');
-  const full = runCycle(emptyLedger(), { trades: trades(30, 'buy') }, NOW, OUR);
+  const full = runCycle(emptyLedger(), { trades: proTrades(30) }, NOW, OUR);
   assert.equal(focusAddress(full.ledger, NOW), null);
 });
 

@@ -351,7 +351,7 @@
         </ul>
         <div>
           <div class="block-head"><p>Koho sledujeme</p><p class="count" id="ladder-count">0 / 30</p></div>
-          <p class="empty" id="ladder-empty">Žiadny čistý obchod. Rebríček sa plní z načítanej reťaze, návrh až pri 30.</p>
+          <p class="empty" id="ladder-empty">Zatiaľ žiadny overený profík. Junk a smažky sa do rebríčka nedostanú. Kopíruje sa len stabilný profík z dát.</p>
           <ul class="rows" id="ladder"></ul>
         </div>
         <div class="split">
@@ -586,7 +586,11 @@
         const name = document.createElement('strong');
         name.textContent = (row.rank || '') + ' · ' + row.address;
         const meta = document.createElement('span');
-        meta.textContent = (row.verdict || row.reason || 'vzorka') + ' · posledná ' + (row.side || '—') + ' ' + shortText(row.mint) + ' · ' + shortText(row.lastSignature) + ' · ' + row.classified + '/' + row.need;
+        const tier = row.tier ? row.tier + ' · ' : '';
+        const mix = (row.buys != null && row.sells != null)
+          ? row.buys + 'n/' + row.sells + 'p · ' + (row.uniqueMints != null ? row.uniqueMints : '—') + ' mintov · '
+          : '';
+        meta.textContent = tier + mix + (row.verdict || row.reason || 'vzorka') + ' · posledná ' + (row.side || '—') + ' ' + shortText(row.mint) + ' · ' + row.classified + '/' + row.need;
         const bar = document.createElement('div');
         bar.className = 'lane';
         const fill = document.createElement('span');

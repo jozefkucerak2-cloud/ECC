@@ -8,7 +8,7 @@ Tento dokument rozlišuje, čo je **reálne** (reťaz Solana + Helius), čo je *
 |--------|------|
 | Čítanie reťaze | **Reálne** — `getSignaturesForAddress`, `getTransaction`, program pump `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P` |
 | Obchody na sieť | **Vypnuté** — RPC allowlist nepustí `sendTransaction` |
-| Paper kniha | **Reálna logika** — agenti, risk, stop, rebríček 30 vzoriek, limit 50 USD / pozícia |
+| Paper kniha | **Reálna logika** — agenti, risk, stop, **profík rebríček** (dáta), limit 50 USD / pozícia |
 | USD na ploche | **Notačné** — z pomeru SOL/token v transakcii, nie z peňaženky ani z oracle |
 | Live trading | **Neimplementované** |
 | Telegram / hlásenie | **Len text** — žiadny bot ani kanál |
@@ -40,8 +40,28 @@ npm start
 - max 3 otvorené pozície
 - max 10 nákupov / deň (stop sa nepočíta do denného stropu)
 - stop 15 % pod vstupom
-- nový nákup až pri ≥ 30 čistých obchodoch jednej sledovanej peňaženke
+- nový nákup až pri ≥ 30 čistých obchodoch **a** overení ako stabilný profík (nižšie)
 - udalosť staršia ako 60 s sa zamietne
+- jeden profík s otvorenou paper pozíciou sa **znova nekopíruje**, kým pozícia nezmizne
+
+## Profík rebríček (dáta, nie hype)
+
+Do rebríčka (`traderLadder`) a do paper kopíry idú len peňaženky, ktoré prejdú **`proVerified`**:
+
+| Pravidlo | Hodnota |
+|----------|---------|
+| Min. čistých obchodov | 30 |
+| Min. nákupov / predajov | 10 / 5 |
+| Max. unikátnych mintov (focus) | 12 |
+| Min. obchodov na jeden mint (top mint) | 2 |
+| Sviežosť posledného obchodu | ≤ 60 s |
+
+**Smažky (`junk`)** — mimo rebríčka a mimo kopíry:
+
+- ≥ 8 nákupov bez jediného predaja, alebo
+- „spray“: ≥ 15 klasifikovaných obchodov a viac než 70 % mintov je jednorazových.
+
+Úrovne v UI: `watch` / `rising` / `pro` (do rebríčka len `pro` + `qualified`). Skeptik a risk **neodsúhlasia buy**, ak profík nie je overený.
 
 ## Bezpečnosť (pred „produkciou“)
 
@@ -61,7 +81,7 @@ npm start
 
 ```bash
 cd chain-reader
-npm run check    # znovu zostaví engine.js + 79 testov
+npm run check    # znovu zostaví engine.js + 84 testov
 npm test         # len testy
 ```
 
