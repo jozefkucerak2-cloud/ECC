@@ -472,12 +472,17 @@ var EliteEngine = (() => {
     "src/paper/cycle.js"(exports, module) {
       "use strict";
       var LIMITS = Object.freeze({
-        maxOpenPositions: 3,
-        maxOrdersPerDay: 10,
+        maxOpenPositions: 5,
+        maxOrdersPerDay: 15,
         minTraderSamples: 30,
         maxEventAgeSec: 60,
         paperUnits: 1,
-        paperUsd: 50,
+        /** Celkový simulovaný kapitál knihy (nie zostatok peňaženky na reťazi). */
+        paperBankUsd: 500,
+        /** Veľkosť jednej paper kopíry overeného profíka. */
+        paperStakeUsd: 100,
+        /** @deprecated alias stake — ostáva kvôli starým snapshotom */
+        paperUsd: 100,
         stopBps: 1500,
         seenCap: 120,
         proMinBuys: 10,
@@ -564,7 +569,7 @@ var EliteEngine = (() => {
             lastSignature: row.last ? row.last.signature : null,
             ageSec: age != null && Number.isFinite(age) ? age : null,
             qualified,
-            stakeUsd: LIMITS.paperUsd,
+            stakeUsd: LIMITS.paperStakeUsd,
             reason: ladderReason(row, fresh, nowSeconds)
           };
         });
@@ -572,7 +577,7 @@ var EliteEngine = (() => {
       function ladderReason(row, fresh, nowSeconds) {
         const tier = proTier(row);
         if (proVerified(row, nowSeconds)) {
-          return "overen\xFD prof\xEDk \xB7 pripraven\xFD na paper 50 USD";
+          return `overen\xFD prof\xEDk \xB7 pripraven\xFD na paper ${LIMITS.paperStakeUsd} USD`;
         }
         if (row.classified >= LIMITS.minTraderSamples) {
           if (tier === "rising") {
@@ -915,7 +920,7 @@ var EliteEngine = (() => {
             signature: last.signature,
             blockTime: last.blockTime,
             units: LIMITS.paperUnits,
-            stakeUsd: LIMITS.paperUsd,
+            stakeUsd: LIMITS.paperStakeUsd,
             entryPrice,
             stopPrice
           },
@@ -965,14 +970,14 @@ var EliteEngine = (() => {
           return { approved: false, order: null, note: "bez otvorenej poz\xEDcie" };
         }
         if (order.side === "buy" && ledger.positions.length >= LIMITS.maxOpenPositions) {
-          return { approved: false, order: null, note: "tri paper poz\xEDcie s\xFA pln\xE9" };
+          return { approved: false, order: null, note: `${LIMITS.maxOpenPositions} paper poz\xEDci\xED je pln\xFDch` };
         }
         if (order.side === "buy" && paperFreeUsd(ledger) < stakeOf(order, null)) {
-          return { approved: false, order: null, note: "vo\u013En\xE9 peniaze nesta\u010Dia na 50 USD" };
+          return { approved: false, order: null, note: `vo\u013En\xE9 peniaze nesta\u010Dia na ${LIMITS.paperStakeUsd} USD` };
         }
         const today = ordersOnDay(ledger.orders, utcDay(nowSeconds));
         if (today >= LIMITS.maxOrdersPerDay) {
-          return { approved: false, order: null, note: "denn\xFD strop 10 paper pr\xEDkazov" };
+          return { approved: false, order: null, note: `denn\xFD strop ${LIMITS.maxOrdersPerDay} paper pr\xEDkazov` };
         }
         return { approved: true, order: { ...order, id, account }, note: "paper pr\xEDkaz povolen\xFD" };
       }
@@ -1134,7 +1139,7 @@ var EliteEngine = (() => {
           realizedUsd: Math.round(scored.reduce((sum, round) => sum + round.resultUsd, 0) * 100) / 100,
           profitUsd: money(scored.reduce((sum, round) => sum + (round.resultUsd > 0 ? round.resultUsd : 0), 0)),
           lossUsd: money(scored.reduce((sum, round) => sum + (round.resultUsd < 0 ? round.resultUsd : 0), 0)),
-          stakeUsd: LIMITS.paperUsd,
+          stakeUsd: LIMITS.paperStakeUsd,
           closed: scored.length,
           wins: scored.filter((round) => round.resultBps > 0).length,
           losses: scored.filter((round) => round.resultBps < 0).length,
@@ -1163,11 +1168,11 @@ var EliteEngine = (() => {
       function paperFreeUsd(ledger) {
         const summary = summarizePaper(ledger);
         const locked = (Array.isArray(ledger.positions) ? ledger.positions : []).reduce((sum, position) => sum + stakeOf(position, null), 0);
-        return money(LIMITS.paperUsd + summary.realizedUsd - locked);
+        return money(LIMITS.paperBankUsd + summary.realizedUsd - locked);
       }
       function stakeOf(entry, order) {
-        const stake = finite(entry && entry.stakeUsd) ?? finite(order && order.stakeUsd) ?? LIMITS.paperUsd;
-        return stake > 0 ? stake : LIMITS.paperUsd;
+        const stake = finite(entry && entry.stakeUsd) ?? finite(order && order.stakeUsd) ?? LIMITS.paperStakeUsd;
+        return stake > 0 ? stake : LIMITS.paperStakeUsd;
       }
       function finite(value) {
         const number = Number(value);
@@ -1203,7 +1208,7 @@ var EliteEngine = (() => {
         const profitUsd = summary.profitUsd;
         const lossUsd = summary.lossUsd;
         const lockedUsd = money(ledger.positions.reduce((sum, position) => sum + stakeOf(position, null), 0));
-        const equityUsd = money(LIMITS.paperUsd + summary.realizedUsd);
+        const equityUsd = money(LIMITS.paperBankUsd + summary.realizedUsd);
         const freeUsd = money(equityUsd - lockedUsd);
         return {
           watching,
@@ -1211,7 +1216,7 @@ var EliteEngine = (() => {
           profitUsd,
           lossUsd,
           netUsd: summary.realizedUsd,
-          bankUsd: LIMITS.paperUsd,
+          bankUsd: LIMITS.paperBankUsd,
           equityUsd,
           lockedUsd,
           freeUsd,
@@ -1223,7 +1228,7 @@ var EliteEngine = (() => {
       }
       function watchVerdict(row) {
         if (row.qualified) {
-          return "overen\xFD prof\xEDk, \u010Fal\u0161\xED m\xF4\u017Ee navrhn\xFA\u0165 50 USD";
+          return `overen\xFD prof\xEDk, \u010Fal\u0161\xED m\xF4\u017Ee navrhn\xFA\u0165 ${LIMITS.paperStakeUsd} USD`;
         }
         if (row.tier === "pro" && row.classified >= LIMITS.minTraderSamples) {
           return "prof\xEDk m\xE1 30, \u010Fal\u0161\xED \u010Dak\xE1 na \u010Derstv\xFD sign\xE1l";
@@ -1367,7 +1372,7 @@ var EliteEngine = (() => {
         { id: "analyst", name: "Analytik", detail: "N\xE1vrh vznikne a\u017E ke\u010F m\xE1 jedna pe\u0148a\u017Eenka 30 \u010Dist\xFDch obchodov." },
         { id: "skeptic", name: "Skeptik", detail: "Zamietne vzorku pod 30, junk/sma\u017Eku, neoveren\xE9ho prof\xEDka, nejasn\xFD smer a udalos\u0165 star\u0161iu ako 60 sek\xFAnd." },
         { id: "ceo", name: "CEO", detail: "N\xE1vrh posunie \u010Falej. Limity nezmen\xED a veto neprep\xED\u0161e." },
-        { id: "risk", name: "Risk governor", detail: "Pust\xED paper pr\xEDkaz za 50 USD len na pripojen\xFA verejn\xFA adresu, do 3 poz\xEDci\xED a 10 pr\xEDkazov za de\u0148. Stop je 15 % pod vstupom. Live odoslanie nie je zapnut\xE9." },
+        { id: "risk", name: "Risk governor", detail: "Kapit\xE1l 500 USD paper, 100 USD na kop\xEDru prof\xEDka, max 5 otvoren\xFDch poz\xEDci\xED a 15 n\xE1kupov/de\u0148. Stop 15 % pod vstupom. Live odoslanie nie je zapnut\xE9." },
         { id: "executor", name: "Executor", detail: "Zap\xED\u0161e paper pr\xEDkaz na na\u0161u verejn\xFA adresu. Na sie\u0165 ni\u010D neposiela." },
         { id: "evaluator", name: "Vyhodnotenie", detail: "Pozrie, koho sledujeme, ktor\xE9 transakcie prebehli a \u010Di je to zisk alebo strata." },
         { id: "notifier", name: "Hl\xE1senie", detail: "Samostatn\xFD riadok na tejto ploche. Telef\xF3n sa zapoj\xED a\u017E po zvolen\xED kan\xE1la." },
@@ -1800,7 +1805,7 @@ var EliteEngine = (() => {
             source: shortId(position.source),
             mint: shortId(position.mint),
             units: position.units,
-            stakeUsd: position.stakeUsd == null ? LIMITS.paperUsd : position.stakeUsd,
+            stakeUsd: position.stakeUsd == null ? LIMITS.paperStakeUsd : position.stakeUsd,
             stop: position.stopPrice == null ? null : position.stopPrice
           })),
           recentOrders: ledger.orders.slice(-5).map((order) => ({

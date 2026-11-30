@@ -26,7 +26,7 @@ const ROLES = Object.freeze([
   { id: 'analyst', name: 'Analytik', detail: 'Návrh vznikne až keď má jedna peňaženka 30 čistých obchodov.' },
   { id: 'skeptic', name: 'Skeptik', detail: 'Zamietne vzorku pod 30, junk/smažku, neovereného profíka, nejasný smer a udalosť staršiu ako 60 sekúnd.' },
   { id: 'ceo', name: 'CEO', detail: 'Návrh posunie ďalej. Limity nezmení a veto neprepíše.' },
-  { id: 'risk', name: 'Risk governor', detail: 'Pustí paper príkaz za 50 USD len na pripojenú verejnú adresu, do 3 pozícií a 10 príkazov za deň. Stop je 15 % pod vstupom. Live odoslanie nie je zapnuté.' },
+  { id: 'risk', name: 'Risk governor', detail: 'Kapitál 500 USD paper, 100 USD na kopíru profíka, max 5 otvorených pozícií a 15 nákupov/deň. Stop 15 % pod vstupom. Live odoslanie nie je zapnuté.' },
   { id: 'executor', name: 'Executor', detail: 'Zapíše paper príkaz na našu verejnú adresu. Na sieť nič neposiela.' },
   { id: 'evaluator', name: 'Vyhodnotenie', detail: 'Pozrie, koho sledujeme, ktoré transakcie prebehli a či je to zisk alebo strata.' },
   { id: 'notifier', name: 'Hlásenie', detail: 'Samostatný riadok na tejto ploche. Telefón sa zapojí až po zvolení kanála.' },
@@ -486,7 +486,7 @@ function bookOf(ledger) {
       source: shortId(position.source),
       mint: shortId(position.mint),
       units: position.units,
-      stakeUsd: position.stakeUsd == null ? LIMITS.paperUsd : position.stakeUsd,
+      stakeUsd: position.stakeUsd == null ? LIMITS.paperStakeUsd : position.stakeUsd,
       stop: position.stopPrice == null ? null : position.stopPrice,
     })),
     recentOrders: ledger.orders.slice(-5).map((order) => ({

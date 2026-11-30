@@ -96,16 +96,17 @@ test('the fee is not counted as the price of the buy', () => {
   assert.equal(trade.solLamports, 1_000_000);
 });
 
-test('the agent ladder ranks a filling wallet and prices the paper stake at 50 USD', () => {
+test('the agent ladder ranks a filling wallet and prices the paper stake at 100 USD', () => {
   const opened = runCycle(emptyLedger(), { trades: trades(4, 'buy') }, NOW, OUR);
   const ladder = traderLadder(opened.ledger, NOW);
-  assert.equal(LIMITS.paperUsd, 50);
+  assert.equal(LIMITS.paperStakeUsd, 100);
+  assert.equal(LIMITS.paperBankUsd, 500);
   assert.equal(ladder.length, 1);
   assert.equal(ladder[0].rank, 1);
   assert.equal(ladder[0].classified, 4);
   assert.equal(ladder[0].need, 30);
   assert.equal(ladder[0].qualified, false);
-  assert.equal(ladder[0].stakeUsd, 50);
+  assert.equal(ladder[0].stakeUsd, 100);
   assert.equal(ladder[0].reason, 'agenti zbierajú vzorku');
   assert.equal(opened.ledger.mode, 'paper');
 });
@@ -166,9 +167,9 @@ test('profit and loss count every closed trade, including those older than the l
   assert.equal(review.profitUsd, 60);
   assert.equal(review.lossUsd, -7.5);
   assert.equal(review.netUsd, 52.5);
-  assert.equal(review.equityUsd, 102.5);
+  assert.equal(review.equityUsd, 552.5);
   assert.equal(review.lockedUsd, 0);
-  assert.equal(review.freeUsd, 102.5);
+  assert.equal(review.freeUsd, 552.5);
   assert.match(review.verdict, /Zisk 60 USD, strata 7\.5 USD, čistý 52\.5 USD/);
 });
 
@@ -216,12 +217,12 @@ test('verified pros become one paper order and a repeat is ignored', () => {
   assert.equal(first.ledger.orders[0].account, OUR);
   assert.equal(first.ledger.orders[0].source, 'WalletA');
   assert.equal(first.ledger.positions[0].stopPrice, 0.85);
-  assert.equal(first.ledger.orders[0].stakeUsd, 50);
-  assert.equal(first.ledger.positions[0].stakeUsd, 50);
+  assert.equal(first.ledger.orders[0].stakeUsd, 100);
+  assert.equal(first.ledger.positions[0].stakeUsd, 100);
   const booked = evaluateBook(first.ledger, NOW);
-  assert.equal(booked.equityUsd, 50);
-  assert.equal(booked.lockedUsd, 50);
-  assert.equal(booked.freeUsd, 0);
+  assert.equal(booked.equityUsd, 500);
+  assert.equal(booked.lockedUsd, 100);
+  assert.equal(booked.freeUsd, 400);
   const again = runCycle(first.ledger, {
     trades: Array.from({ length: 30 }, (_item, index) => ({
       signature: `next-${index}`,
@@ -235,7 +236,7 @@ test('verified pros become one paper order and a repeat is ignored', () => {
   }, NOW, OUR);
   assert.equal(again.ledger.positions.length, 1);
   assert.match(again.decision, /profík|smažka|veto/);
-  assert.equal(evaluateBook(again.ledger, NOW).freeUsd, 0);
+  assert.equal(evaluateBook(again.ledger, NOW).freeUsd, 400);
   assert.equal(first.ledger.positions.length, 1);
   assert.match(first.decision, /paper buy/);
   assert.notEqual(
@@ -334,10 +335,10 @@ test('paper summary sums closed results and keeps the open row', () => {
     positions: [],
   });
   assert.equal(summary.realizedBps, -500);
-  assert.equal(summary.realizedUsd, -2.5);
-  assert.equal(summary.stakeUsd, 50);
-  assert.equal(summary.rounds[0].resultUsd, 5);
-  assert.equal(summary.rounds[1].resultUsd, -7.5);
+  assert.equal(summary.realizedUsd, -5);
+  assert.equal(summary.stakeUsd, 100);
+  assert.equal(summary.rounds[0].resultUsd, 10);
+  assert.equal(summary.rounds[1].resultUsd, -15);
   assert.equal(summary.closed, 2);
   assert.equal(summary.wins, 1);
   assert.equal(summary.losses, 1);

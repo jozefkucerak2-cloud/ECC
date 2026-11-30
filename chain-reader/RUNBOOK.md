@@ -8,7 +8,7 @@ Tento dokument rozlišuje, čo je **reálne** (reťaz Solana + Helius), čo je *
 |--------|------|
 | Čítanie reťaze | **Reálne** — `getSignaturesForAddress`, `getTransaction`, program pump `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P` |
 | Obchody na sieť | **Vypnuté** — RPC allowlist nepustí `sendTransaction` |
-| Paper kniha | **Reálna logika** — agenti, risk, stop, **profík rebríček** (dáta), limit 50 USD / pozícia |
+| Paper kniha | **Reálna logika** — profík rebríček, **500 USD fond**, **100 USD / kopíra**, max **5** pozícií |
 | USD na ploche | **Notačné** — z pomeru SOL/token v transakcii, nie z peňaženky ani z oracle |
 | Live trading | **Neimplementované** |
 | Telegram / hlásenie | **Len text** — žiadny bot ani kanál |
@@ -54,9 +54,10 @@ npm start
 
 ## Risk governor — limity (reálne v kóde)
 
-- 50 USD na paper nákup (`LIMITS.paperUsd`)
-- max 3 otvorené pozície
-- max 10 nákupov / deň (stop sa nepočíta do denného stropu)
+- **500 USD** simulovaný fond (`LIMITS.paperBankUsd`) — výška „konta“ v knihe
+- **100 USD** na jednu kopíru overeného profíka (`LIMITS.paperStakeUsd`)
+- max **5** otvorených pozícií (až **500 USD** v trhu naraz)
+- max **15** nákupov / deň (stop sa nepočíta do denného stropu)
 - stop 15 % pod vstupom
 - nový nákup až pri ≥ 30 čistých obchodoch **a** overení ako stabilný profík (nižšie)
 - udalosť staršia ako 60 s sa zamietne
@@ -99,7 +100,7 @@ Do rebríčka (`traderLadder`) a do paper kopíry idú len peňaženky, ktoré p
 
 ```bash
 cd chain-reader
-npm run check    # zostaví engine.js + celá sada testov (vrátane pro-pipeline)
+npm run check    # zostaví engine.js + celá sada testov (94+)
 npm test         # len testy
 ```
 

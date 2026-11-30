@@ -52,7 +52,7 @@ test('start without keys is refused and the page is served', async () => {
     assert.match(html, /Spustiť paper/);
     assert.match(html, /tabHoldsDesk/);
     assert.match(html, /secretsForProcess/);
-    assert.match(html, /Simulovaný kapitál 50 USD/);
+    assert.match(html, /Simulovaný kapitál 500 USD/);
     assert.match(html, /Zostatok/);
     assert.match(html, /id="status" aria-live="polite"/);
     assert.match(html, /@media \(max-width: 980px\)[\s\S]*\.metrics\.money \{ grid-template-columns: 1fr 1fr; \}/);
@@ -72,7 +72,9 @@ test('start without keys is refused and the page is served', async () => {
     const status = await fetch(`http://127.0.0.1:${port}/api/status`);
     const json = await status.json();
     assert.equal(json.running, false);
-    assert.equal(json.limits.maxOpenPositions, 3);
+    assert.equal(json.limits.maxOpenPositions, 5);
+    assert.equal(json.limits.paperBankUsd, 500);
+    assert.equal(json.limits.paperStakeUsd, 100);
     assert.equal(json.limits.minTraderSamples, 30);
     assert.equal(json.book.openPositions, 0);
     assert.equal(json.book.ordersToday, 0);

@@ -331,12 +331,12 @@
         <div class="metrics">
           <div class="metric"><small>Čistá vzorka</small><b id="lim-sample">30</b></div>
           <div class="metric"><small>Sviežosť</small><b id="lim-age">60 s</b></div>
-          <div class="metric"><small>Pozície</small><b id="lim-pos">0 / 3</b></div>
-          <div class="metric"><small>Príkazy dnes</small><b id="lim-day">0 / 10</b></div>
+          <div class="metric"><small>Pozície</small><b id="lim-pos">0 / 5</b></div>
+          <div class="metric"><small>Príkazy dnes</small><b id="lim-day">0 / 15</b></div>
         </div>
         <div class="metrics money" id="dashboard">
-          <div class="metric"><small>Zostatok</small><b id="balance">50,00 USD</b><small class="sub" id="dash-wallet">Simulovaný kapitál 50 USD · nie zostatok peňaženky na reťazi</small></div>
-          <div class="metric"><small>Voľné</small><b id="free">50,00 USD</b><small class="sub">V pozíciách <span id="locked">0,00 USD</span></small></div>
+          <div class="metric"><small>Zostatok</small><b id="balance">500,00 USD</b><small class="sub" id="dash-wallet">Simulovaný kapitál 500 USD · 100 USD / kopíra profíka · nie zostatok peňaženky</small></div>
+          <div class="metric"><small>Voľné</small><b id="free">500,00 USD</b><small class="sub">V pozíciách <span id="locked">0,00 USD</span></small></div>
           <div class="metric"><small>Zisk</small><b id="sum-profit">0,00 USD</b></div>
           <div class="metric"><small>Strata</small><b id="sum-loss">0,00 USD</b></div>
           <div class="metric"><small>Čistý</small><b id="pnl">0,00 USD</b><small class="sub"><span id="sum-open">0</span> otvorených · <span id="sum-closed">0</span> zatvorených</small></div>
@@ -374,7 +374,7 @@
             </div>
             <p class="fine" id="credits-pace">Helius 1M/mesiac · ~31 kreditov/kolo · pacing ~85 s pri jednom kľúči (5 % rezerva).</p>
             <p class="fine" id="notice">Bez nového paper zápisu. Telefón nie je zapojený.</p>
-            <p class="fine" id="live-gate">Live odoslanie nie je zapnuté. Paper používa 50 USD notačne z reálnych pump swapov na reťazi — na sieť sa nič neposiela.</p>
+            <p class="fine" id="live-gate">Live odoslanie nie je zapnuté. Paper: 500 USD fond, 100 USD na overeného profíka — nota z reálnych pump swapov, na sieť sa nič neposiela.</p>
             <p class="fine" id="program">Program pump 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P.</p>
           </div>
           <div>
@@ -384,7 +384,7 @@
               <li><strong>Analytik</strong><span class="tag">pripravený</span><span class="detail">Návrh vznikne až keď má jedna peňaženka 30 čistých obchodov.</span></li>
               <li><strong>Skeptik</strong><span class="tag">pripravený</span><span class="detail">Zamietne vzorku pod 30, nejasný smer a udalosť staršiu ako 60 sekúnd.</span></li>
               <li><strong>CEO</strong><span class="tag">pripravený</span><span class="detail">Návrh posunie ďalej. Limity nezmení a veto neprepíše.</span></li>
-              <li><strong>Risk governor</strong><span class="tag">pripravený</span><span class="detail">Pustí paper príkaz za 50 USD len na pripojenú verejnú adresu. Druhý čaká, kým sa voľné peniaze uvoľnia.</span></li>
+              <li><strong>Risk governor</strong><span class="tag">pripravený</span><span class="detail">500 USD paper fond, 100 USD na kopíru profíka, max 5 pozícií. Druhý čaká, kým sú voľné peniaze.</span></li>
               <li><strong>Executor</strong><span class="tag">pripravený</span><span class="detail">Zapíše paper príkaz na našu verejnú adresu. Na sieť nič neposiela.</span></li>
               <li><strong>Vyhodnotenie</strong><span class="tag">pripravený</span><span class="detail">Pozrie, koho sledujeme, ktoré pozície sú otvorené alebo zatvorené a či je to zisk alebo strata.</span></li>
               <li><strong>Hlásenie</strong><span class="tag">pripravený</span><span class="detail">Samostatný riadok na tejto ploche. Telefón sa zapojí až po zvolení kanála.</span></li>
@@ -544,8 +544,8 @@
       const limits = data.limits || {};
       text('lim-sample', String(limits.minTraderSamples || 30));
       text('lim-age', (limits.maxEventAgeSec || 60) + ' s');
-      text('lim-pos', (book.openPositions || 0) + ' / ' + (limits.maxOpenPositions || 3));
-      text('lim-day', (book.ordersToday || 0) + ' / ' + (limits.maxOrdersPerDay || 10));
+      text('lim-pos', (book.openPositions || 0) + ' / ' + (limits.maxOpenPositions || 5));
+      text('lim-day', (book.ordersToday || 0) + ' / ' + (limits.maxOrdersPerDay || 15));
       text('book-count', (book.openPositions || 0) + ' pozícií, ' + (book.ordersTotal || 0) + ' príkazov');
       const positions = document.getElementById('positions');
       const orders = document.getElementById('orders');
@@ -623,18 +623,21 @@
       const netUsd = Number.isFinite(review.netUsd) ? review.netUsd : (Number.isFinite(summary.realizedUsd) ? summary.realizedUsd : 0);
       const profitUsd = Number.isFinite(review.profitUsd) ? review.profitUsd : 0;
       const lossUsd = Number.isFinite(review.lossUsd) ? review.lossUsd : 0;
-      const equityUsd = Number.isFinite(review.equityUsd) ? review.equityUsd : 50 + netUsd;
+      const bankUsd = Number.isFinite(review.bankUsd) ? review.bankUsd : (limits.paperBankUsd || 500);
+      const stakeUsd = limits.paperStakeUsd || 100;
+      const equityUsd = Number.isFinite(review.equityUsd) ? review.equityUsd : bankUsd + netUsd;
       const freeUsd = Number.isFinite(review.freeUsd) ? review.freeUsd : equityUsd;
       const lockedUsd = Number.isFinite(review.lockedUsd) ? review.lockedUsd : 0;
       const balance = document.getElementById('balance');
       balance.textContent = formatMoney(equityUsd);
-      balance.classList.toggle('up', equityUsd > 50);
-      balance.classList.toggle('down', equityUsd < 50);
+      balance.classList.toggle('up', equityUsd > bankUsd);
+      balance.classList.toggle('down', equityUsd < bankUsd);
       text('free', formatMoney(freeUsd));
       text('locked', formatMoney(lockedUsd));
+      const capLabel = 'Simulovaný kapitál ' + bankUsd + ' USD · ' + stakeUsd + ' USD / profík';
       text('dash-wallet', data.wallet
-        ? 'Simulovaný kapitál 50 USD · ' + shortText(data.wallet) + ' · USD z pomeru SOL/token, nie burza'
-        : 'Simulovaný kapitál 50 USD · nie zostatok peňaženky na reťazi');
+        ? capLabel + ' · ' + shortText(data.wallet) + ' · nota SOL/token, nie burza'
+        : capLabel + ' · nie zostatok peňaženky na reťazi');
       const pnl = document.getElementById('pnl');
       pnl.textContent = formatUsd(netUsd);
       pnl.classList.toggle('up', netUsd > 0);

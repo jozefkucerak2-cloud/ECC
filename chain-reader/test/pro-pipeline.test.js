@@ -87,7 +87,7 @@ test('pipeline: ladder, evaluateBook a paper buy sú z jedného runCycle', () =>
   assert.equal(review.watching[0].qualified, true);
   assert.match(review.watching[0].verdict, /overený profík/);
   assert.equal(cycle.ledger.orders.length, 1);
-  assert.equal(cycle.ledger.orders[0].stakeUsd, 50);
+  assert.equal(cycle.ledger.orders[0].stakeUsd, 100);
 });
 
 test('pipeline: junk a spray nie sú v rankProWallets ani v desk book', () => {

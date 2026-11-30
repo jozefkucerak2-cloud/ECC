@@ -1,12 +1,17 @@
 'use strict';
 
 const LIMITS = Object.freeze({
-  maxOpenPositions: 3,
-  maxOrdersPerDay: 10,
+  maxOpenPositions: 5,
+  maxOrdersPerDay: 15,
   minTraderSamples: 30,
   maxEventAgeSec: 60,
   paperUnits: 1,
-  paperUsd: 50,
+  /** Celkový simulovaný kapitál knihy (nie zostatok peňaženky na reťazi). */
+  paperBankUsd: 500,
+  /** Veľkosť jednej paper kopíry overeného profíka. */
+  paperStakeUsd: 100,
+  /** @deprecated alias stake — ostáva kvôli starým snapshotom */
+  paperUsd: 100,
   stopBps: 1500,
   seenCap: 120,
   proMinBuys: 10,
@@ -107,7 +112,7 @@ function traderLadder(ledger, nowSeconds) {
         lastSignature: row.last ? row.last.signature : null,
         ageSec: age != null && Number.isFinite(age) ? age : null,
         qualified,
-        stakeUsd: LIMITS.paperUsd,
+        stakeUsd: LIMITS.paperStakeUsd,
         reason: ladderReason(row, fresh, nowSeconds),
       };
     });
@@ -116,7 +121,7 @@ function traderLadder(ledger, nowSeconds) {
 function ladderReason(row, fresh, nowSeconds) {
   const tier = proTier(row);
   if (proVerified(row, nowSeconds)) {
-    return 'overený profík · pripravený na paper 50 USD';
+    return `overený profík · pripravený na paper ${LIMITS.paperStakeUsd} USD`;
   }
   if (row.classified >= LIMITS.minTraderSamples) {
     if (tier === 'rising') {
@@ -506,7 +511,7 @@ function propose(best, nowSeconds) {
       signature: last.signature,
       blockTime: last.blockTime,
       units: LIMITS.paperUnits,
-      stakeUsd: LIMITS.paperUsd,
+      stakeUsd: LIMITS.paperStakeUsd,
       entryPrice,
       stopPrice,
     },
@@ -559,14 +564,14 @@ function govern(order, ledger, nowSeconds, account) {
     return { approved: false, order: null, note: 'bez otvorenej pozície' };
   }
   if (order.side === 'buy' && ledger.positions.length >= LIMITS.maxOpenPositions) {
-    return { approved: false, order: null, note: 'tri paper pozície sú plné' };
+    return { approved: false, order: null, note: `${LIMITS.maxOpenPositions} paper pozícií je plných` };
   }
   if (order.side === 'buy' && paperFreeUsd(ledger) < stakeOf(order, null)) {
-    return { approved: false, order: null, note: 'voľné peniaze nestačia na 50 USD' };
+    return { approved: false, order: null, note: `voľné peniaze nestačia na ${LIMITS.paperStakeUsd} USD` };
   }
   const today = ordersOnDay(ledger.orders, utcDay(nowSeconds));
   if (today >= LIMITS.maxOrdersPerDay) {
-    return { approved: false, order: null, note: 'denný strop 10 paper príkazov' };
+    return { approved: false, order: null, note: `denný strop ${LIMITS.maxOrdersPerDay} paper príkazov` };
   }
   return { approved: true, order: { ...order, id, account }, note: 'paper príkaz povolený' };
 }
@@ -740,7 +745,7 @@ function summarizePaper(ledger) {
     realizedUsd: Math.round(scored.reduce((sum, round) => sum + round.resultUsd, 0) * 100) / 100,
     profitUsd: money(scored.reduce((sum, round) => sum + (round.resultUsd > 0 ? round.resultUsd : 0), 0)),
     lossUsd: money(scored.reduce((sum, round) => sum + (round.resultUsd < 0 ? round.resultUsd : 0), 0)),
-    stakeUsd: LIMITS.paperUsd,
+    stakeUsd: LIMITS.paperStakeUsd,
     closed: scored.length,
     wins: scored.filter((round) => round.resultBps > 0).length,
     losses: scored.filter((round) => round.resultBps < 0).length,
@@ -771,12 +776,12 @@ function closedRound(entry, order, state, exitPrice) {
 function paperFreeUsd(ledger) {
   const summary = summarizePaper(ledger);
   const locked = (Array.isArray(ledger.positions) ? ledger.positions : []).reduce((sum, position) => sum + stakeOf(position, null), 0);
-  return money(LIMITS.paperUsd + summary.realizedUsd - locked);
+  return money(LIMITS.paperBankUsd + summary.realizedUsd - locked);
 }
 
 function stakeOf(entry, order) {
-  const stake = finite(entry && entry.stakeUsd) ?? finite(order && order.stakeUsd) ?? LIMITS.paperUsd;
-  return stake > 0 ? stake : LIMITS.paperUsd;
+  const stake = finite(entry && entry.stakeUsd) ?? finite(order && order.stakeUsd) ?? LIMITS.paperStakeUsd;
+  return stake > 0 ? stake : LIMITS.paperStakeUsd;
 }
 
 function finite(value) {
@@ -815,7 +820,7 @@ function evaluateBook(raw, nowSeconds) {
   const profitUsd = summary.profitUsd;
   const lossUsd = summary.lossUsd;
   const lockedUsd = money(ledger.positions.reduce((sum, position) => sum + stakeOf(position, null), 0));
-  const equityUsd = money(LIMITS.paperUsd + summary.realizedUsd);
+  const equityUsd = money(LIMITS.paperBankUsd + summary.realizedUsd);
   const freeUsd = money(equityUsd - lockedUsd);
   return {
     watching,
@@ -823,7 +828,7 @@ function evaluateBook(raw, nowSeconds) {
     profitUsd,
     lossUsd,
     netUsd: summary.realizedUsd,
-    bankUsd: LIMITS.paperUsd,
+    bankUsd: LIMITS.paperBankUsd,
     equityUsd,
     lockedUsd,
     freeUsd,
@@ -836,7 +841,7 @@ function evaluateBook(raw, nowSeconds) {
 
 function watchVerdict(row) {
   if (row.qualified) {
-    return 'overený profík, ďalší môže navrhnúť 50 USD';
+    return `overený profík, ďalší môže navrhnúť ${LIMITS.paperStakeUsd} USD`;
   }
   if (row.tier === 'pro' && row.classified >= LIMITS.minTraderSamples) {
     return 'profík má 30, ďalší čaká na čerstvý signál';
