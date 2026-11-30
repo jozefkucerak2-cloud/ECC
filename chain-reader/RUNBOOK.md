@@ -23,16 +23,34 @@ Tento dokument rozlišuje, čo je **reálne** (reťaz Solana + Helius), čo je *
 - Kľúč je v **localStorage** tejto karty (riziko pri zdieľanom počítači).
 - `/api/*` na hoste **nie je** — to je v poriadku, UI padne na browser engine.
 
-### B) Lokálny proces (odporúčané na noc)
+### B) Lokálny proces (odporúčané na noc / mesačný beh)
 
 ```bash
 cd chain-reader
+export HELIUS_API_KEY_1='wss://mainnet.helius-rpc.com/?api-key=Tvoj_UUID_kľúč'
+# alebo len samotný UUID kľúč — wss/https URL sa parsuje rovnako
 npm start
 ```
 
 - Otvor `http://127.0.0.1:8787` (nie len `127.0.0.1` ak používaš Phantom — radšej `http://localhost:8787`).
-- Kľúče a kniha v `chain-reader/data/` (`rpc-session.json`, `paper-ledger.json`).
+- Kľúče a kniha v `chain-reader/data/` (`rpc-session.json`, `paper-ledger.json`, `helius-usage.json`).
 - Lepší pacing kreditov Helius ako v čisto prehliadačovom režime.
+
+#### Mesačný rozpočet Helius (1M kreditov)
+
+| Parameter | Hodnota |
+|-----------|---------|
+| Plán | 1 000 000 kreditov / 30 dní |
+| Rezerva (5 %) | 50 000 — nečerpá sa do poslednej kapacity |
+| Použiteľných | **950 000** na kľúč |
+| Jedno kolo paper čítania | **31** kreditov (1× podpisy + 30× transakcia) |
+| Max. kôl / mesiac / kľúč | ~30 645 |
+| Medzera medzi kolami (1 kľúč) | ~**85 s** (rovnomerný pacing) |
+| 3 kľúče | ~**28 s** medzi kolami, stále ~950k na slot |
+
+`wss://mainnet.helius-rpc.com/?api-key=…` v UI alebo env je v poriadku — volania idú cez **HTTPS JSON-RPC**, nie WebSocket subscribe.
+
+**Bezpečnosť:** kľúč nikdy necommituj do gitu. Ak unikol do chatu alebo screenshotu, **rotuj** ho v Helius dashboarde.
 
 ## Risk governor — limity (reálne v kóde)
 

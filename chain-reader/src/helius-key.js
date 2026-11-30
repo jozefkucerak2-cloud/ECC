@@ -32,7 +32,11 @@ function keyFromUrl(text) {
   } catch {
     throw badKey();
   }
-  if (url.protocol !== 'https:' || !HELIUS_HOSTS.has(url.hostname)) {
+  const okProtocol = url.protocol === 'https:'
+    || url.protocol === 'http:'
+    || url.protocol === 'wss:'
+    || url.protocol === 'ws:';
+  if (!okProtocol || !HELIUS_HOSTS.has(url.hostname)) {
     throw badKey();
   }
   const key = url.searchParams.get('api-key') || '';

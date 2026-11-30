@@ -444,7 +444,8 @@ var EliteEngine = (() => {
         } catch {
           throw badKey();
         }
-        if (url.protocol !== "https:" || !HELIUS_HOSTS.has(url.hostname)) {
+        const okProtocol = url.protocol === "https:" || url.protocol === "http:" || url.protocol === "wss:" || url.protocol === "ws:";
+        if (!okProtocol || !HELIUS_HOSTS.has(url.hostname)) {
           throw badKey();
         }
         const key = url.searchParams.get("api-key") || "";
@@ -1303,6 +1304,42 @@ var EliteEngine = (() => {
     }
   });
 
+  // src/helius-budget.js
+  var require_helius_budget = __commonJS({
+    "src/helius-budget.js"(exports, module) {
+      "use strict";
+      var MONTHLY_CREDITS = 1e6;
+      var CREDIT_RESERVE_RATIO = 0.05;
+      var USABLE_MONTHLY_CREDITS = Math.floor(MONTHLY_CREDITS * (1 - CREDIT_RESERVE_RATIO));
+      var CYCLE_DAYS = 30;
+      var MONTH_MS = CYCLE_DAYS * 24 * 60 * 60 * 1e3;
+      var PER_SIGNATURE_ROUND = 1;
+      var PER_TRANSACTION = 1;
+      function pollCreditsPerRound(signatureLimit = 30) {
+        const limit = Number.isInteger(signatureLimit) && signatureLimit > 0 ? signatureLimit : 30;
+        return PER_SIGNATURE_ROUND + limit * PER_TRANSACTION;
+      }
+      function paceMsBetweenPolls(keyCount = 1, signatureLimit = 30) {
+        const poll = pollCreditsPerRound(signatureLimit);
+        const perKey = Math.ceil(poll * MONTH_MS / USABLE_MONTHLY_CREDITS);
+        return Math.ceil(perKey / Math.max(1, keyCount));
+      }
+      function maxPollsPerKeyPerMonth(signatureLimit = 30) {
+        return Math.floor(USABLE_MONTHLY_CREDITS / pollCreditsPerRound(signatureLimit));
+      }
+      module.exports = {
+        MONTHLY_CREDITS,
+        CREDIT_RESERVE_RATIO,
+        USABLE_MONTHLY_CREDITS,
+        CYCLE_DAYS,
+        MONTH_MS,
+        pollCreditsPerRound,
+        paceMsBetweenPolls,
+        maxPollsPerKeyPerMonth
+      };
+    }
+  });
+
   // src/browser-session.js
   var require_browser_session = __commonJS({
     "src/browser-session.js"(exports, module) {
@@ -1311,9 +1348,16 @@ var EliteEngine = (() => {
       var { discoverRecentWallets } = require_discover();
       var { parseHeliusKey, RPC_KEY } = require_helius_key();
       var { LIMITS, emptyLedger, evaluateBook, haltLedger, loadLedger, ordersOnDay, readTarget, releaseLedger, rollCredits, runCycle, summarizePaper, traderLadder } = require_cycle();
-      var POLL_CREDITS = 31;
-      var USABLE_CREDITS = 95e4;
-      var MONTH_MS = 30 * 24 * 60 * 60 * 1e3;
+      var {
+        USABLE_MONTHLY_CREDITS,
+        MONTH_MS,
+        pollCreditsPerRound,
+        paceMsBetweenPolls,
+        maxPollsPerKeyPerMonth,
+        MONTHLY_CREDITS
+      } = require_helius_budget();
+      var POLL_CREDITS = pollCreditsPerRound(LIMITS.minTraderSamples);
+      var USABLE_CREDITS = USABLE_MONTHLY_CREDITS;
       var PUBLIC_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
       var PROJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       var BOOK_KEY = "elite-desk-book";
@@ -1370,7 +1414,12 @@ var EliteEngine = (() => {
               ok: true,
               signatureLimit: LIMITS.minTraderSamples,
               minCleanSample: LIMITS.minTraderSamples,
-              programId: PUMP_PROGRAM_ID
+              programId: PUMP_PROGRAM_ID,
+              heliusMonthlyCredits: MONTHLY_CREDITS,
+              heliusUsableCredits: USABLE_CREDITS,
+              pollCredits: POLL_CREDITS,
+              paceMsSingleKey: paceMs(1),
+              maxPollsPerKeyPerMonth: maxPollsPerKeyPerMonth(LIMITS.minTraderSamples)
             },
             book: bookOf(ledger),
             roles: ROLES.map((role) => ({
@@ -1670,8 +1719,7 @@ var EliteEngine = (() => {
         return (book.openPositions || 0) + (book.ordersTotal || 0) + (book.trades || 0) > 0;
       }
       function paceMs(keyCount) {
-        const perKey = Math.ceil(POLL_CREDITS * MONTH_MS / USABLE_CREDITS);
-        return Math.ceil(perKey / Math.max(1, keyCount));
+        return paceMsBetweenPolls(keyCount, LIMITS.minTraderSamples);
       }
       function readPublicAddress(value) {
         const text = String(value || "").replace(/\s+/g, "");

@@ -7,6 +7,13 @@ const path = require('node:path');
 const { loadConfig } = require('./config');
 const { createHeliusPool, watchPool } = require('./helius');
 const { parseHeliusKey } = require('./helius-key');
+const {
+  MONTHLY_CREDITS,
+  USABLE_MONTHLY_CREDITS,
+  pollCreditsPerRound,
+  paceMsBetweenPolls,
+  maxPollsPerKeyPerMonth,
+} = require('./helius-budget');
 const { LIMITS, emptyLedger, evaluateBook, haltLedger, loadLedger, ordersOnDay, readTarget, releaseLedger, runCycle, summarizePaper, traderLadder } = require('./paper/cycle');
 
 const DESK_FILE = path.join(__dirname, '..', 'desk', 'index.html');
@@ -335,11 +342,17 @@ function eventNote(events, roleId) {
 function publicConfig(env) {
   try {
     const config = loadConfig(env);
+    const limit = config.signatureLimit;
     return {
       ok: true,
-      signatureLimit: config.signatureLimit,
+      signatureLimit: limit,
       minCleanSample: config.minCleanSample,
       programId: config.programId,
+      heliusMonthlyCredits: MONTHLY_CREDITS,
+      heliusUsableCredits: USABLE_MONTHLY_CREDITS,
+      pollCredits: pollCreditsPerRound(limit),
+      paceMsSingleKey: paceMsBetweenPolls(1, limit),
+      maxPollsPerKeyPerMonth: maxPollsPerKeyPerMonth(limit),
     };
   } catch (error) {
     return {

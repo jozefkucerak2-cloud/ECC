@@ -5,13 +5,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { ConfigError } = require('./config');
+const { parseHeliusKey } = require('./helius-key');
 const { createRpcClient, RpcError, redact } = require('./rpc');
 const { discoverRecentWallets } = require('./discover');
 
+const {
+  MONTHLY_CREDITS,
+  CREDIT_RESERVE_RATIO,
+  USABLE_MONTHLY_CREDITS,
+  CYCLE_DAYS,
+  pollCreditsPerRound,
+} = require('./helius-budget');
+
 const HELIUS_RPC_ORIGIN = 'https://mainnet.helius-rpc.com/';
-const MONTHLY_CREDITS = 1_000_000;
-const CYCLE_DAYS = 30;
-const RESERVE_RATIO = 0.05;
+const RESERVE_RATIO = CREDIT_RESERVE_RATIO;
 // https://www.helius.dev/docs/billing/credits (read 2026-11-15):
 // standard RPC, getSignaturesForAddress and getTransaction are 1 credit.
 const CREDIT_COSTS = Object.freeze({
@@ -31,11 +38,11 @@ function loadHeliusAccounts(env = process.env) {
     if (secret === undefined || secret === '') {
       return [];
     }
-    return [{ secret: secret.trim(), projectId: readProjectId(env[`HELIUS_PROJECT_ID_${index}`], index) }];
+    return [{ secret: parseHeliusKey(secret), projectId: readProjectId(env[`HELIUS_PROJECT_ID_${index}`], index) }];
   });
   const extra = env.HELIUS_API_KEYS
-    ? env.HELIUS_API_KEYS.split(',').map((value) => value.trim()).filter(Boolean).map((secret) => ({
-      secret,
+    ? env.HELIUS_API_KEYS.split(',').map((value) => value.trim()).filter(Boolean).map((raw) => ({
+      secret: parseHeliusKey(raw),
       projectId: null,
     }))
     : [];
@@ -80,9 +87,9 @@ function createHeliusPool(env = process.env, options = {}) {
   const signatureLimit = options.signatureLimit || 30;
   const minCleanSample = options.minCleanSample || 30;
   const programId = options.programId || '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P';
-  const usable = Math.floor(MONTHLY_CREDITS * (1 - RESERVE_RATIO));
+  const usable = USABLE_MONTHLY_CREDITS;
   const refillPerMs = usable / (CYCLE_DAYS * 24 * 60 * 60 * 1000);
-  const burst = CREDIT_COSTS.getSignaturesForAddress + (signatureLimit * CREDIT_COSTS.getTransaction);
+  const burst = pollCreditsPerRound(signatureLimit);
   const saved = usagePath ? readLedger(usagePath) : {};
   const keys = accounts.map((account, index) => restoreKey({
     secret: account.secret,
@@ -138,7 +145,7 @@ function createHeliusPool(env = process.env, options = {}) {
   }
 
   function pollCost() {
-    return CREDIT_COSTS.getSignaturesForAddress + (signatureLimit * CREDIT_COSTS.getTransaction);
+    return pollCreditsPerRound(signatureLimit);
   }
 
   function msUntilCost(cost) {
@@ -471,7 +478,9 @@ function cancellableSleep(ms, signal) {
 module.exports = {
   CREDIT_COSTS,
   MONTHLY_CREDITS,
+  USABLE_MONTHLY_CREDITS,
   CYCLE_DAYS,
+  pollCreditsPerRound,
   loadHeliusKeys,
   createHeliusPool,
   watchPool,

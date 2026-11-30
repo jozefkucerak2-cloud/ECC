@@ -5,9 +5,17 @@ const { discoverRecentWallets } = require('./discover');
 const { parseHeliusKey, RPC_KEY } = require('./helius-key');
 const { LIMITS, emptyLedger, evaluateBook, haltLedger, loadLedger, ordersOnDay, readTarget, releaseLedger, rollCredits, runCycle, summarizePaper, traderLadder } = require('./paper/cycle');
 
-const POLL_CREDITS = 31;
-const USABLE_CREDITS = 950_000;
-const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+const {
+  USABLE_MONTHLY_CREDITS,
+  MONTH_MS,
+  pollCreditsPerRound,
+  paceMsBetweenPolls,
+  maxPollsPerKeyPerMonth,
+  MONTHLY_CREDITS,
+} = require('./helius-budget');
+
+const POLL_CREDITS = pollCreditsPerRound(LIMITS.minTraderSamples);
+const USABLE_CREDITS = USABLE_MONTHLY_CREDITS;
 const PUBLIC_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PROJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BOOK_KEY = 'elite-desk-book';
@@ -67,6 +75,11 @@ function createBrowserDesk(options = {}) {
         signatureLimit: LIMITS.minTraderSamples,
         minCleanSample: LIMITS.minTraderSamples,
         programId: PUMP_PROGRAM_ID,
+        heliusMonthlyCredits: MONTHLY_CREDITS,
+        heliusUsableCredits: USABLE_CREDITS,
+        pollCredits: POLL_CREDITS,
+        paceMsSingleKey: paceMs(1),
+        maxPollsPerKeyPerMonth: maxPollsPerKeyPerMonth(LIMITS.minTraderSamples),
       },
       book: bookOf(ledger),
       roles: ROLES.map((role) => ({
@@ -386,8 +399,7 @@ function tabHoldsDesk(snapshot) {
 }
 
 function paceMs(keyCount) {
-  const perKey = Math.ceil((POLL_CREDITS * MONTH_MS) / USABLE_CREDITS);
-  return Math.ceil(perKey / Math.max(1, keyCount));
+  return paceMsBetweenPolls(keyCount, LIMITS.minTraderSamples);
 }
 
 function readPublicAddress(value) {
