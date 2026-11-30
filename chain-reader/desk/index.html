@@ -591,7 +591,13 @@
         const mix = (row.buys != null && row.sells != null)
           ? row.buys + 'n/' + row.sells + 'p · ' + (row.uniqueMints != null ? row.uniqueMints : '—') + ' mintov · '
           : '';
-        meta.textContent = tier + mix + (row.verdict || row.reason || 'vzorka') + ' · posledná ' + (row.side || '—') + ' ' + shortText(row.mint) + ' · ' + row.classified + '/' + row.need;
+        const pnl = Number.isFinite(row.pnlPct)
+          ? 'PnL ' + (row.pnlPct >= 0 ? '+' : '') + row.pnlPct + ' %'
+          : (Number.isFinite(row.avgRoundBps) ? 'PnL ' + (row.avgRoundBps / 100).toFixed(0) + ' %' : '');
+        const peak = Number.isFinite(row.peakPnlPct) && row.peakPnlPct > 0
+          ? ' · max ' + (row.peakPnlPct >= 0 ? '+' : '') + row.peakPnlPct + ' %'
+          : '';
+        meta.textContent = tier + mix + (pnl ? ' · ' + pnl + peak : '') + ' · ' + (row.verdict || row.reason || 'vzorka') + ' · posledná ' + (row.side || '—') + ' ' + shortText(row.mint) + ' · ' + row.classified + '/' + row.need;
         const bar = document.createElement('div');
         bar.className = 'lane';
         const fill = document.createElement('span');

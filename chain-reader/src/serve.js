@@ -20,13 +20,13 @@ const DESK_FILE = path.join(__dirname, '..', 'desk', 'index.html');
 const ENGINE_FILE = path.join(__dirname, '..', 'desk', 'engine.js');
 
 const ROLES = Object.freeze([
-  { id: 'reader', name: 'Čítač', detail: 'Číta len s pripojenou verejnou adresou. Najprv peňaženku pod 30, potom čerstvý signál, inak len nové podpisy špičky programu. Jedno kolo má strop 31 volaní.' },
-  { id: 'analyst', name: 'Analytik', detail: 'Návrh vznikne až keď má jedna peňaženka 30 čistých obchodov.' },
+  { id: 'reader', name: 'Čítač', detail: 'Sťahuje pump swapy z reťaze (Helius). Každý swap = buy/sell + cena. Bez peňaženky na desk sa nečíta.' },
+  { id: 'analyst', name: 'Analytik', detail: 'Počíta PnL peňaženiek (FIFO buy→sell na minte), zostaví rebríček podľa priemeru a max kola. Kopíruje len overeného profíka s kladným PnL.' },
   { id: 'skeptic', name: 'Skeptik', detail: 'Zamietne vzorku pod 30, junk/smažku, neovereného profíka, nejasný smer a udalosť staršiu ako 60 sekúnd.' },
   { id: 'ceo', name: 'CEO', detail: 'Návrh posunie ďalej. Limity nezmení a veto neprepíše.' },
   { id: 'risk', name: 'Risk governor', detail: 'Kapitál 500 USD paper, 100 USD na kopíru profíka, max 5 otvorených pozícií a 15 nákupov/deň. Stop 15 % pod vstupom. Live odoslanie nie je zapnuté.' },
   { id: 'executor', name: 'Executor', detail: 'Zapíše paper príkaz na našu verejnú adresu. Na sieť nič neposiela.' },
-  { id: 'evaluator', name: 'Vyhodnotenie', detail: 'Pozrie, koho sledujeme, ktoré transakcie prebehli a či je to zisk alebo strata.' },
+  { id: 'evaluator', name: 'Vyhodnotenie', detail: 'Zhrnie rebríček (PnL z reťaze) a naše paper obchody — zisk/strata knihy, nie život profíka.' },
   { id: 'notifier', name: 'Hlásenie', detail: 'Samostatný riadok na tejto ploche. Telefón sa zapojí až po zvolení kanála.' },
   { id: 'wallet', name: 'Phantom', detail: 'Ostáva odpojená. Live podpis nie je v tomto behu.' },
 ]);
@@ -410,6 +410,9 @@ function bookOf(file) {
       stakeUsd: row.stakeUsd,
       reason: row.reason,
       lastSignature: shortId(row.lastSignature),
+      closedPairs: row.closedPairs,
+      pnlPct: row.pnlPct,
+      peakPnlPct: row.peakPnlPct,
     })),
     summary: summarizePaper(ledger),
     review: publicReview(evaluateBook(ledger, Math.floor(Date.now() / 1000))),
@@ -443,6 +446,9 @@ function publicReview(review) {
       sells: row.sells,
       uniqueMints: row.uniqueMints,
       qualified: row.qualified,
+      closedPairs: row.closedPairs,
+      pnlPct: row.pnlPct,
+      peakPnlPct: row.peakPnlPct,
       verdict: row.verdict,
     })),
     trades: review.trades.map((trade) => ({

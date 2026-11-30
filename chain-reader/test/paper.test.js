@@ -44,15 +44,19 @@ function proTrades(count = 30, address = 'WalletA', blockTime = NOW) {
     'MintB111111111111111111111111111111111111',
     'MintC111111111111111111111111111111111111',
   ];
-  return Array.from({ length: count }, (_item, index) => ({
-    signature: `pro-${index}`,
-    address,
-    side: index === count - 1 ? 'buy' : (index % 3 === 0 ? 'sell' : 'buy'),
-    mint: mints[index % mints.length],
-    blockTime,
-    solLamports: 1_000_000,
-    tokenRaw: '1000000',
-  }));
+  return Array.from({ length: count }, (_item, index) => {
+    const mint = mints[Math.floor(index / 5) % mints.length];
+    const isSell = index > 0 && index < count - 1 && index % 5 === 4;
+    return {
+      signature: `pro-${index}`,
+      address,
+      side: index === count - 1 ? 'buy' : (isSell ? 'sell' : 'buy'),
+      mint,
+      blockTime,
+      solLamports: isSell ? 2_000_000 : 1_000_000,
+      tokenRaw: '1000000',
+    };
+  });
 }
 
 test('a sol drop and token rise is a buy', () => {
@@ -282,15 +286,18 @@ test('kill keeps the open position and blocks the next entry', () => {
 });
 
 function proTradesSingleMint(count = 30, mint = MINT, blockTime = NOW) {
-  return Array.from({ length: count }, (_item, index) => ({
-    signature: `pro-${mint.slice(0, 4)}-${index}`,
-    address: 'WalletA',
-    side: index === count - 1 ? 'buy' : (index % 3 === 0 ? 'sell' : 'buy'),
-    mint,
-    blockTime,
-    solLamports: 1_000_000,
-    tokenRaw: '1000000',
-  }));
+  return Array.from({ length: count }, (_item, index) => {
+    const isSell = index > 0 && index < count - 1 && index % 5 === 4;
+    return {
+      signature: `pro-${mint.slice(0, 4)}-${index}`,
+      address: 'WalletA',
+      side: index === count - 1 ? 'buy' : (isSell ? 'sell' : 'buy'),
+      mint,
+      blockTime,
+      solLamports: isSell ? 2_000_000 : 1_000_000,
+      tokenRaw: '1000000',
+    };
+  });
 }
 
 test('a price through the stop closes the paper row and the notice is its own line', () => {

@@ -35,15 +35,19 @@ function proTrades(count = 30, address = 'WalletA', blockTime = NOW) {
     'MintB111111111111111111111111111111111111',
     'MintC111111111111111111111111111111111111',
   ];
-  return Array.from({ length: count }, (_item, index) => ({
-    signature: `pro-${index}`,
-    address,
-    side: index === count - 1 ? 'buy' : (index % 3 === 0 ? 'sell' : 'buy'),
-    mint: mints[index % mints.length],
-    blockTime,
-    solLamports: 1_000_000,
-    tokenRaw: '1000000',
-  }));
+  return Array.from({ length: count }, (_item, index) => {
+    const mint = mints[Math.floor(index / 5) % mints.length];
+    const isSell = index > 0 && index < count - 1 && index % 5 === 4;
+    return {
+      signature: `pro-${index}`,
+      address,
+      side: index === count - 1 ? 'buy' : (isSell ? 'sell' : 'buy'),
+      mint,
+      blockTime,
+      solLamports: isSell ? 2_000_000 : 1_000_000,
+      tokenRaw: '1000000',
+    };
+  });
 }
 
 function sprayTrades(count = 20) {

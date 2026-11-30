@@ -2,6 +2,23 @@
 
 Tento dokument rozlišuje, čo je **reálne** (reťaz Solana + Helius), čo je **paper** (simulácia v knihe) a čo **ešte neexistuje**.
 
+## Agenti — čo majú robiť (jediný produktový prúd)
+
+| Agent | Úloha | Zdroj dát |
+|-------|--------|-----------|
+| **Čítač** | Sťahuje transakcie pump programu / peňaženiek cez Helius | Reálna reťaz |
+| **Analytik** | Páruje buy→sell na minte, **PnL %** peňaženky (FIFO), rebríček najlepších | Vypočítané z čistých swapov |
+| **Skeptik** | Zamietne junk, slabú vzorku, starý signál, profíka bez kladného PnL | Pravidlá + dáta |
+| **CEO** | Nezmení limity, posunie návrh ďalej | — |
+| **Risk** | Paper veľkosť, počet pozícií, stop, kill | Konfig `LIMITS` |
+| **Executor** | Zapíše paper príkaz (nič na sieť) | Kniga |
+| **Vyhodnotenie** | Čistý paper PnL **našej** knihy + kto je v rebríčku | Paper ledger |
+| **Hlásenie** | Text na desk (nie Telegram) | — |
+
+**Čo nerobíme:** vymýšľať PnL bez swapov, kopírovať smažky, posielať tx na sieť (zatiaľ).
+
+**Leaderboard:** najprv **stabilný profík** (30 vzoriek, buy/sell), potom **zoradenie podľa priemer PnL a max kola** z reťaze. Kopíra sa len profík s **≥3 uzavretými pármi** a **kladným priemer PnL**.
+
 ## CEO — čo produkt dnes robí
 
 | Vrstva | Stav |
