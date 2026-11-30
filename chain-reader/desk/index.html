@@ -335,7 +335,7 @@
           <div class="metric"><small>Príkazy dnes</small><b id="lim-day">0 / 10</b></div>
         </div>
         <div class="metrics money" id="dashboard">
-          <div class="metric"><small>Zostatok</small><b id="balance">50,00 USD</b><small class="sub" id="dash-wallet">Paper 50 USD</small></div>
+          <div class="metric"><small>Zostatok</small><b id="balance">50,00 USD</b><small class="sub" id="dash-wallet">Simulovaný kapitál 50 USD · nie zostatok peňaženky na reťazi</small></div>
           <div class="metric"><small>Voľné</small><b id="free">50,00 USD</b><small class="sub">V pozíciách <span id="locked">0,00 USD</span></small></div>
           <div class="metric"><small>Zisk</small><b id="sum-profit">0,00 USD</b></div>
           <div class="metric"><small>Strata</small><b id="sum-loss">0,00 USD</b></div>
@@ -373,7 +373,7 @@
               <div class="metric"><small>Kredity</small><b id="credits">čaká</b></div>
             </div>
             <p class="fine" id="notice">Bez nového paper zápisu. Telefón nie je zapojený.</p>
-            <p class="fine" id="live-gate">Live odoslanie nie je zapnuté. Paper peňaženka je 50 USD.</p>
+            <p class="fine" id="live-gate">Live odoslanie nie je zapnuté. Paper používa 50 USD notačne z reálnych pump swapov na reťazi — na sieť sa nič neposiela.</p>
             <p class="fine" id="program">Program pump 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P.</p>
           </div>
           <div>
@@ -618,7 +618,9 @@
       balance.classList.toggle('down', equityUsd < 50);
       text('free', formatMoney(freeUsd));
       text('locked', formatMoney(lockedUsd));
-      text('dash-wallet', data.wallet ? 'Paper 50 USD · ' + shortText(data.wallet) : 'Paper 50 USD');
+      text('dash-wallet', data.wallet
+        ? 'Simulovaný kapitál 50 USD · ' + shortText(data.wallet) + ' · USD z pomeru SOL/token, nie burza'
+        : 'Simulovaný kapitál 50 USD · nie zostatok peňaženky na reťazi');
       const pnl = document.getElementById('pnl');
       pnl.textContent = formatUsd(netUsd);
       pnl.classList.toggle('up', netUsd > 0);

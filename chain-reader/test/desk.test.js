@@ -52,7 +52,7 @@ test('start without keys is refused and the page is served', async () => {
     assert.match(html, /Spustiť paper/);
     assert.match(html, /tabHoldsDesk/);
     assert.match(html, /secretsForProcess/);
-    assert.match(html, /Paper 50 USD/);
+    assert.match(html, /Simulovaný kapitál 50 USD/);
     assert.match(html, /Zostatok/);
     assert.match(html, /id="status" aria-live="polite"/);
     assert.match(html, /@media \(max-width: 980px\)[\s\S]*\.metrics\.money \{ grid-template-columns: 1fr 1fr; \}/);

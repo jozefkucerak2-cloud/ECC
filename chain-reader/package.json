@@ -1,0 +1,11 @@
+{
+  "name": "elite-chain-reader",
+  "private": true,
+  "description": "Elite paper desk and Solana pump program reader",
+  "scripts": {
+    "start": "node src/serve.js",
+    "test": "node --test test/*.test.js",
+    "build:engine": "node scripts/build-engine.js",
+    "check": "node scripts/build-engine.js && node --test test/*.test.js"
+  }
+}

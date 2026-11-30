@@ -5,9 +5,9 @@ var EliteEngine = (() => {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
   };
 
-  // chain-reader/src/config.js
+  // src/config.js
   var require_config = __commonJS({
-    "chain-reader/src/config.js"(exports, module) {
+    "src/config.js"(exports, module) {
       "use strict";
       var PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
       var DEFAULTS = Object.freeze({
@@ -91,9 +91,9 @@ var EliteEngine = (() => {
     }
   });
 
-  // chain-reader/src/rpc.js
+  // src/rpc.js
   var require_rpc = __commonJS({
-    "chain-reader/src/rpc.js"(exports, module) {
+    "src/rpc.js"(exports, module) {
       "use strict";
       var ALLOWED_METHODS = /* @__PURE__ */ new Set([
         "getHealth",
@@ -197,9 +197,9 @@ var EliteEngine = (() => {
     }
   });
 
-  // chain-reader/src/classify.js
+  // src/classify.js
   var require_classify = __commonJS({
-    "chain-reader/src/classify.js"(exports, module) {
+    "src/classify.js"(exports, module) {
       "use strict";
       function classifyTrade(tx, payer) {
         const blockTime = Number.isInteger(tx && tx.blockTime) ? tx.blockTime : null;
@@ -279,9 +279,9 @@ var EliteEngine = (() => {
     }
   });
 
-  // chain-reader/src/discover.js
+  // src/discover.js
   var require_discover = __commonJS({
-    "chain-reader/src/discover.js"(exports, module) {
+    "src/discover.js"(exports, module) {
       "use strict";
       var { createRpcClient } = require_rpc();
       var { classifyTrade } = require_classify();
@@ -410,9 +410,9 @@ var EliteEngine = (() => {
     }
   });
 
-  // chain-reader/src/helius-key.js
+  // src/helius-key.js
   var require_helius_key = __commonJS({
-    "chain-reader/src/helius-key.js"(exports, module) {
+    "src/helius-key.js"(exports, module) {
       "use strict";
       var RPC_KEY = /^[A-Za-z0-9_-]{8,64}$/;
       var HELIUS_HOSTS = /* @__PURE__ */ new Set(["mainnet.helius-rpc.com", "beta.helius-rpc.com"]);
@@ -466,9 +466,9 @@ var EliteEngine = (() => {
     }
   });
 
-  // chain-reader/src/paper/cycle.js
+  // src/paper/cycle.js
   var require_cycle = __commonJS({
-    "chain-reader/src/paper/cycle.js"(exports, module) {
+    "src/paper/cycle.js"(exports, module) {
       "use strict";
       var LIMITS = Object.freeze({
         maxOpenPositions: 3,
@@ -1163,9 +1163,10 @@ var EliteEngine = (() => {
     }
   });
 
-  // chain-reader/src/browser-session.js
+  // src/browser-session.js
   var require_browser_session = __commonJS({
-    "chain-reader/src/browser-session.js"(exports, module) {
+    "src/browser-session.js"(exports, module) {
+      "use strict";
       var { PUMP_PROGRAM_ID } = require_config();
       var { discoverRecentWallets } = require_discover();
       var { parseHeliusKey, RPC_KEY } = require_helius_key();
@@ -1714,5 +1715,18 @@ var EliteEngine = (() => {
       };
     }
   });
-  return require_browser_session();
+
+  // scripts/engine-entry.js
+  var require_engine_entry = __commonJS({
+    "scripts/engine-entry.js"(exports, module) {
+      var { createBrowserDesk, paceMs, secretsForProcess, tabHoldsDesk } = require_browser_session();
+      module.exports = {
+        createBrowserDesk,
+        paceMs,
+        secretsForProcess,
+        tabHoldsDesk
+      };
+    }
+  });
+  return require_engine_entry();
 })();
