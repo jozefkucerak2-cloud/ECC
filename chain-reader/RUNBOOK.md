@@ -81,8 +81,18 @@ Do rebríčka (`traderLadder`) a do paper kopíry idú len peňaženky, ktoré p
 
 ```bash
 cd chain-reader
-npm run check    # znovu zostaví engine.js + 84 testov
+npm run check    # zostaví engine.js + celá sada testov (vrátane pro-pipeline)
 npm test         # len testy
 ```
+
+### Čo je overené vs čo nie
+
+| Vrstva | Overené testami |
+|--------|-----------------|
+| `cycle.js` profík/junk, ladder, kopíra, stop | `paper.test.js`, `pro-pipeline.test.js` |
+| `serve.js` / `browser-session.js` book + API polia | `pro-pipeline.test.js`, `desk.test.js` |
+| Bundled `desk/engine.js` obsahuje profík logiku | `reality.test.js` |
+| Helius poll → classify → cycle v prehliadači | **Nie** (potrebuje kľúč + sieť; manuálne alebo mock v `reader.test.js` / `helius.test.js` len čiastočne) |
+| Hostený elite-desk.app vs lokálny `npm start` | **Nie** automaticky — po merge spusti lokálny smoke |
 
 Žiadny test v CI ECC root nie je automaticky viazaný — spúšťaj `chain-reader/npm test` pred publikovaním.

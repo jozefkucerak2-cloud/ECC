@@ -32,5 +32,8 @@ test('reality: bundled engine matches src exports', () => {
   const text = fs.readFileSync(enginePath, 'utf8');
   assert.match(text, /createBrowserDesk/);
   assert.match(text, /tabHoldsDesk/);
+  assert.match(text, /proVerified/);
+  assert.match(text, /junkMinBuysNoSell/);
+  assert.match(text, /rankProWallets/);
   assert.equal(text.includes('sendTransaction'), false);
 });

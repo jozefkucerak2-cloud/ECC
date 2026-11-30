@@ -1321,7 +1321,7 @@ var EliteEngine = (() => {
       var ROLES = Object.freeze([
         { id: "reader", name: "\u010C\xEDta\u010D", detail: "\u010C\xEDta len s pripojenou verejnou adresou. Najprv pe\u0148a\u017Eenku pod 30, potom \u010Derstv\xFD sign\xE1l, inak len nov\xE9 podpisy \u0161pi\u010Dky programu. Jedno kolo m\xE1 strop 31 volan\xED." },
         { id: "analyst", name: "Analytik", detail: "N\xE1vrh vznikne a\u017E ke\u010F m\xE1 jedna pe\u0148a\u017Eenka 30 \u010Dist\xFDch obchodov." },
-        { id: "skeptic", name: "Skeptik", detail: "Zamietne vzorku pod 30, nejasn\xFD smer a udalos\u0165 star\u0161iu ako 60 sek\xFAnd." },
+        { id: "skeptic", name: "Skeptik", detail: "Zamietne vzorku pod 30, junk/sma\u017Eku, neoveren\xE9ho prof\xEDka, nejasn\xFD smer a udalos\u0165 star\u0161iu ako 60 sek\xFAnd." },
         { id: "ceo", name: "CEO", detail: "N\xE1vrh posunie \u010Falej. Limity nezmen\xED a veto neprep\xED\u0161e." },
         { id: "risk", name: "Risk governor", detail: "Pust\xED paper pr\xEDkaz za 50 USD len na pripojen\xFA verejn\xFA adresu, do 3 poz\xEDci\xED a 10 pr\xEDkazov za de\u0148. Stop je 15 % pod vstupom. Live odoslanie nie je zapnut\xE9." },
         { id: "executor", name: "Executor", detail: "Zap\xED\u0161e paper pr\xEDkaz na na\u0161u verejn\xFA adresu. Na sie\u0165 ni\u010D neposiela." },
@@ -1769,6 +1769,10 @@ var EliteEngine = (() => {
             mint: shortId(row.mint),
             rank: row.rank,
             ageSec: row.ageSec,
+            tier: row.tier,
+            buys: row.buys,
+            sells: row.sells,
+            uniqueMints: row.uniqueMints,
             qualified: row.qualified,
             stakeUsd: row.stakeUsd,
             reason: row.reason,
@@ -1800,6 +1804,11 @@ var EliteEngine = (() => {
             mint: shortId(row.mint),
             lastSignature: shortId(row.lastSignature),
             stakeUsd: row.stakeUsd,
+            tier: row.tier,
+            buys: row.buys,
+            sells: row.sells,
+            uniqueMints: row.uniqueMints,
+            qualified: row.qualified,
             verdict: row.verdict
           })),
           trades: review.trades.map((trade) => ({
