@@ -7,22 +7,21 @@ const path = require('node:path');
 const { loadConfig } = require('./config');
 const { createHeliusPool, watchPool } = require('./helius');
 const { parseHeliusKey } = require('./helius-key');
+const {
+  MONTHLY_CREDITS,
+  USABLE_MONTHLY_CREDITS,
+  pollCreditsPerRound,
+  paceMsBetweenPolls,
+  maxPollsPerKeyPerMonth,
+} = require('./helius-budget');
 const { LIMITS, emptyLedger, evaluateBook, haltLedger, loadLedger, ordersOnDay, readTarget, releaseLedger, runCycle, summarizePaper, traderLadder } = require('./paper/cycle');
 
 const DESK_FILE = path.join(__dirname, '..', 'desk', 'index.html');
 const ENGINE_FILE = path.join(__dirname, '..', 'desk', 'engine.js');
 
-const ROLES = Object.freeze([
-  { id: 'reader', name: 'Čítač', detail: 'Číta len s pripojenou verejnou adresou. Najprv peňaženku pod 30, potom čerstvý signál, inak len nové podpisy špičky programu. Jedno kolo má strop 31 volaní.' },
-  { id: 'analyst', name: 'Analytik', detail: 'Návrh vznikne až keď má jedna peňaženka 30 čistých obchodov.' },
-  { id: 'skeptic', name: 'Skeptik', detail: 'Zamietne vzorku pod 30, nejasný smer a udalosť staršiu ako 60 sekúnd.' },
-  { id: 'ceo', name: 'CEO', detail: 'Návrh posunie ďalej. Limity nezmení a veto neprepíše.' },
-  { id: 'risk', name: 'Risk governor', detail: 'Pustí paper príkaz za 50 USD len na pripojenú verejnú adresu, do 3 pozícií a 10 príkazov za deň. Stop je 15 % pod vstupom. Live odoslanie nie je zapnuté.' },
-  { id: 'executor', name: 'Executor', detail: 'Zapíše paper príkaz na našu verejnú adresu. Na sieť nič neposiela.' },
-  { id: 'evaluator', name: 'Vyhodnotenie', detail: 'Pozrie, koho sledujeme, ktoré transakcie prebehli a či je to zisk alebo strata.' },
-  { id: 'notifier', name: 'Hlásenie', detail: 'Samostatný riadok na tejto ploche. Telefón sa zapojí až po zvolení kanála.' },
-  { id: 'wallet', name: 'Phantom', detail: 'Ostáva odpojená. Live podpis nie je v tomto behu.' },
-]);
+const { deskRoles } = require('./agent-brief');
+
+const ROLES = deskRoles();
 
 function publicError(error, env) {
   let text = String(error && error.message ? error.message : 'štart zlyhal');
@@ -335,11 +334,17 @@ function eventNote(events, roleId) {
 function publicConfig(env) {
   try {
     const config = loadConfig(env);
+    const limit = config.signatureLimit;
     return {
       ok: true,
-      signatureLimit: config.signatureLimit,
+      signatureLimit: limit,
       minCleanSample: config.minCleanSample,
       programId: config.programId,
+      heliusMonthlyCredits: MONTHLY_CREDITS,
+      heliusUsableCredits: USABLE_MONTHLY_CREDITS,
+      pollCredits: pollCreditsPerRound(limit),
+      paceMsSingleKey: paceMsBetweenPolls(1, limit),
+      maxPollsPerKeyPerMonth: maxPollsPerKeyPerMonth(limit),
     };
   } catch (error) {
     return {
@@ -372,7 +377,7 @@ function bookOf(file) {
       source: shortId(position.source),
       mint: shortId(position.mint),
       units: position.units,
-      stakeUsd: position.stakeUsd == null ? LIMITS.paperUsd : position.stakeUsd,
+      stakeUsd: position.stakeUsd == null ? LIMITS.paperStakeUsd : position.stakeUsd,
       stop: position.stopPrice == null ? null : position.stopPrice,
     })),
     recentOrders: ledger.orders.slice(-5).map((order) => ({
@@ -389,10 +394,17 @@ function bookOf(file) {
       mint: shortId(row.mint),
       rank: row.rank,
       ageSec: row.ageSec,
+      tier: row.tier,
+      buys: row.buys,
+      sells: row.sells,
+      uniqueMints: row.uniqueMints,
       qualified: row.qualified,
       stakeUsd: row.stakeUsd,
       reason: row.reason,
       lastSignature: shortId(row.lastSignature),
+      closedPairs: row.closedPairs,
+      pnlPct: row.pnlPct,
+      peakPnlPct: row.peakPnlPct,
     })),
     summary: summarizePaper(ledger),
     review: publicReview(evaluateBook(ledger, Math.floor(Date.now() / 1000))),
@@ -421,6 +433,14 @@ function publicReview(review) {
       mint: shortId(row.mint),
       lastSignature: shortId(row.lastSignature),
       stakeUsd: row.stakeUsd,
+      tier: row.tier,
+      buys: row.buys,
+      sells: row.sells,
+      uniqueMints: row.uniqueMints,
+      qualified: row.qualified,
+      closedPairs: row.closedPairs,
+      pnlPct: row.pnlPct,
+      peakPnlPct: row.peakPnlPct,
       verdict: row.verdict,
     })),
     trades: review.trades.map((trade) => ({

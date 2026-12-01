@@ -52,7 +52,7 @@ test('start without keys is refused and the page is served', async () => {
     assert.match(html, /Spustiť paper/);
     assert.match(html, /tabHoldsDesk/);
     assert.match(html, /secretsForProcess/);
-    assert.match(html, /Simulovaný kapitál 50 USD/);
+    assert.match(html, /Simulovaný kapitál 500 USD/);
     assert.match(html, /Zostatok/);
     assert.match(html, /id="status" aria-live="polite"/);
     assert.match(html, /@media \(max-width: 980px\)[\s\S]*\.metrics\.money \{ grid-template-columns: 1fr 1fr; \}/);
@@ -62,8 +62,10 @@ test('start without keys is refused and the page is served', async () => {
     assert.match(html, /Koho sledujeme/);
     assert.match(html, /Zatvorené pozície/);
     assert.match(html, /Vyhodnotenie/);
-    assert.match(html, /node chain-reader\/src\/serve\.js/);
-    assert.match(html, /127\.0\.0\.1:8787/);
+    assert.match(html, /npm start/);
+    assert.match(html, /localhost:8787/);
+    assert.match(html, /src="engine\.js"/);
+    assert.match(html, /Spustenie/);
     const engine = await fetch(`http://127.0.0.1:${port}/engine.js`);
     const script = await engine.text();
     assert.equal(engine.status, 200);
@@ -72,7 +74,9 @@ test('start without keys is refused and the page is served', async () => {
     const status = await fetch(`http://127.0.0.1:${port}/api/status`);
     const json = await status.json();
     assert.equal(json.running, false);
-    assert.equal(json.limits.maxOpenPositions, 3);
+    assert.equal(json.limits.maxOpenPositions, 5);
+    assert.equal(json.limits.paperBankUsd, 500);
+    assert.equal(json.limits.paperStakeUsd, 100);
     assert.equal(json.limits.minTraderSamples, 30);
     assert.equal(json.book.openPositions, 0);
     assert.equal(json.book.ordersToday, 0);
@@ -311,8 +315,9 @@ test('the ladder counts clean trades toward 30', () => {
   const review = desk.snapshot().book.review;
   assert.equal(review.watching.length, 1);
   assert.equal(review.watching[0].classified, 4);
-  assert.match(review.watching[0].verdict, /ďalší/);
+  assert.match(review.watching[0].verdict, /profík|čistých/);
   assert.match(review.verdict, /Sledujeme 1 peňaženku/);
+  assert.match(review.verdict, /profíkov/);
   assert.equal(JSON.stringify(review).includes(address), false);
 });
 

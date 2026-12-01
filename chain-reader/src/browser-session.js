@@ -5,25 +5,25 @@ const { discoverRecentWallets } = require('./discover');
 const { parseHeliusKey, RPC_KEY } = require('./helius-key');
 const { LIMITS, emptyLedger, evaluateBook, haltLedger, loadLedger, ordersOnDay, readTarget, releaseLedger, rollCredits, runCycle, summarizePaper, traderLadder } = require('./paper/cycle');
 
-const POLL_CREDITS = 31;
-const USABLE_CREDITS = 950_000;
-const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+const {
+  USABLE_MONTHLY_CREDITS,
+  MONTH_MS,
+  pollCreditsPerRound,
+  paceMsBetweenPolls,
+  maxPollsPerKeyPerMonth,
+  MONTHLY_CREDITS,
+} = require('./helius-budget');
+
+const POLL_CREDITS = pollCreditsPerRound(LIMITS.minTraderSamples);
+const USABLE_CREDITS = USABLE_MONTHLY_CREDITS;
 const PUBLIC_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PROJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BOOK_KEY = 'elite-desk-book';
 const SECRET_KEY = 'elite-desk-secrets';
 
-const ROLES = Object.freeze([
-  { id: 'reader', name: 'Čítač', detail: 'Číta len s pripojenou verejnou adresou. Najprv peňaženku pod 30, potom čerstvý signál, inak len nové podpisy špičky programu. Jedno kolo má strop 31 volaní.' },
-  { id: 'analyst', name: 'Analytik', detail: 'Návrh vznikne až keď má jedna peňaženka 30 čistých obchodov.' },
-  { id: 'skeptic', name: 'Skeptik', detail: 'Zamietne vzorku pod 30, nejasný smer a udalosť staršiu ako 60 sekúnd.' },
-  { id: 'ceo', name: 'CEO', detail: 'Návrh posunie ďalej. Limity nezmení a veto neprepíše.' },
-  { id: 'risk', name: 'Risk governor', detail: 'Pustí paper príkaz za 50 USD len na pripojenú verejnú adresu, do 3 pozícií a 10 príkazov za deň. Stop je 15 % pod vstupom. Live odoslanie nie je zapnuté.' },
-  { id: 'executor', name: 'Executor', detail: 'Zapíše paper príkaz na našu verejnú adresu. Na sieť nič neposiela.' },
-  { id: 'evaluator', name: 'Vyhodnotenie', detail: 'Pozrie, koho sledujeme, ktoré transakcie prebehli a či je to zisk alebo strata.' },
-  { id: 'notifier', name: 'Hlásenie', detail: 'Samostatný riadok na tejto ploche. Telefón sa zapojí až po zvolení kanála.' },
-  { id: 'wallet', name: 'Phantom', detail: 'Ostáva odpojená. Live podpis nie je v tomto behu.' },
-]);
+const { deskRoles } = require('./agent-brief');
+
+const ROLES = deskRoles();
 
 function createBrowserDesk(options = {}) {
   const fetchImpl = options.fetch || globalThis.fetch;
@@ -67,6 +67,11 @@ function createBrowserDesk(options = {}) {
         signatureLimit: LIMITS.minTraderSamples,
         minCleanSample: LIMITS.minTraderSamples,
         programId: PUMP_PROGRAM_ID,
+        heliusMonthlyCredits: MONTHLY_CREDITS,
+        heliusUsableCredits: USABLE_CREDITS,
+        pollCredits: POLL_CREDITS,
+        paceMsSingleKey: paceMs(1),
+        maxPollsPerKeyPerMonth: maxPollsPerKeyPerMonth(LIMITS.minTraderSamples),
       },
       book: bookOf(ledger),
       roles: ROLES.map((role) => ({
@@ -386,8 +391,7 @@ function tabHoldsDesk(snapshot) {
 }
 
 function paceMs(keyCount) {
-  const perKey = Math.ceil((POLL_CREDITS * MONTH_MS) / USABLE_CREDITS);
-  return Math.ceil(perKey / Math.max(1, keyCount));
+  return paceMsBetweenPolls(keyCount, LIMITS.minTraderSamples);
 }
 
 function readPublicAddress(value) {
@@ -474,7 +478,7 @@ function bookOf(ledger) {
       source: shortId(position.source),
       mint: shortId(position.mint),
       units: position.units,
-      stakeUsd: position.stakeUsd == null ? LIMITS.paperUsd : position.stakeUsd,
+      stakeUsd: position.stakeUsd == null ? LIMITS.paperStakeUsd : position.stakeUsd,
       stop: position.stopPrice == null ? null : position.stopPrice,
     })),
     recentOrders: ledger.orders.slice(-5).map((order) => ({
@@ -491,10 +495,17 @@ function bookOf(ledger) {
       mint: shortId(row.mint),
       rank: row.rank,
       ageSec: row.ageSec,
+      tier: row.tier,
+      buys: row.buys,
+      sells: row.sells,
+      uniqueMints: row.uniqueMints,
       qualified: row.qualified,
       stakeUsd: row.stakeUsd,
       reason: row.reason,
       lastSignature: shortId(row.lastSignature),
+      closedPairs: row.closedPairs,
+      pnlPct: row.pnlPct,
+      peakPnlPct: row.peakPnlPct,
     })),
     summary: summarizePaper(ledger),
     review: publicReview(evaluateBook(ledger, Math.floor(Date.now() / 1000))),
@@ -523,6 +534,14 @@ function publicReview(review) {
       mint: shortId(row.mint),
       lastSignature: shortId(row.lastSignature),
       stakeUsd: row.stakeUsd,
+      tier: row.tier,
+      buys: row.buys,
+      sells: row.sells,
+      uniqueMints: row.uniqueMints,
+      qualified: row.qualified,
+      closedPairs: row.closedPairs,
+      pnlPct: row.pnlPct,
+      peakPnlPct: row.peakPnlPct,
       verdict: row.verdict,
     })),
     trades: review.trades.map((trade) => ({
