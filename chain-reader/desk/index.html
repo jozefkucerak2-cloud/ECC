@@ -271,6 +271,10 @@
     </header>
     <div class="body">
       <aside>
+        <div class="group">
+          <p class="label">Spustenie</p>
+          <p class="fine">1) Helius kľúč · 2) verejná adresa · 3) Spustiť paper. Reálne pump swapy do knihy, nič na sieť. Karta ostáva otvorená.</p>
+        </div>
         <div class="group" id="card-helius">
           <form id="rpc-form">
             <p class="label">Helius RPC</p>
@@ -314,8 +318,8 @@
           </form>
         </div>
         <div class="group">
-          <p class="label">Lokálny proces</p>
-          <p class="fine"><code>node chain-reader/src/serve.js</code><br><code>http://127.0.0.1:8787</code><br>Nočný beh je tento proces na stroji, ktorý nespí. Hostená karta po zatvorení prestane.</p>
+          <p class="label">Nočný beh (voliteľné)</p>
+          <p class="fine">Táto karta stačí na celý paper beh. Na PC, ktoré nespí: <code>cd chain-reader && npm start</code> → <code>http://localhost:8787</code> (kľúče v <code>data/</code>, rýchlejší pacing).</p>
         </div>
       </aside>
       <section class="work" id="card-run">
@@ -395,7 +399,7 @@
       </section>
     </div>
   </div>
-  <script src="/engine.js"></script>
+  <script src="engine.js"></script>
   <script>
     const roles = document.getElementById('roles');
     const start = document.getElementById('start');
@@ -542,6 +546,7 @@
       });
       const book = data.book || {};
       const limits = data.limits || {};
+      const stakeUsd = limits.paperStakeUsd || 100;
       text('lim-sample', String(limits.minTraderSamples || 30));
       text('lim-age', (limits.maxEventAgeSec || 60) + ' s');
       text('lim-pos', (book.openPositions || 0) + ' / ' + (limits.maxOpenPositions || 5));
@@ -557,7 +562,7 @@
       openRows.forEach((position) => {
         const row = document.createElement('li');
         const name = document.createElement('strong');
-        name.textContent = shortText(position.mint) + ' · ' + formatMoney(position.stakeUsd == null ? 50 : position.stakeUsd);
+        name.textContent = shortText(position.mint) + ' · ' + formatMoney(position.stakeUsd == null ? stakeUsd : position.stakeUsd);
         const meta = document.createElement('span');
         const stop = position.stop == null ? 'bez stopu' : 'stop ' + formatPrice(position.stop);
         meta.textContent = 'otvorená · od ' + (position.source || '—') + ' · ' + stop;
@@ -630,7 +635,6 @@
       const profitUsd = Number.isFinite(review.profitUsd) ? review.profitUsd : 0;
       const lossUsd = Number.isFinite(review.lossUsd) ? review.lossUsd : 0;
       const bankUsd = Number.isFinite(review.bankUsd) ? review.bankUsd : (limits.paperBankUsd || 500);
-      const stakeUsd = limits.paperStakeUsd || 100;
       const equityUsd = Number.isFinite(review.equityUsd) ? review.equityUsd : bankUsd + netUsd;
       const freeUsd = Number.isFinite(review.freeUsd) ? review.freeUsd : equityUsd;
       const lockedUsd = Number.isFinite(review.lockedUsd) ? review.lockedUsd : 0;
@@ -674,7 +678,7 @@
         if (round.resultUsd < 0) name.className = 'down';
         const meta = document.createElement('span');
         const result = state === 'otvorený'
-          ? 'beží · ' + formatUsd(round.stakeUsd == null ? 50 : round.stakeUsd)
+          ? 'beží · ' + formatUsd(round.stakeUsd == null ? stakeUsd : round.stakeUsd)
           : (round.resultBps == null ? 'bez ceny' : formatBps(round.resultBps) + ' · ' + formatUsd(round.resultUsd));
         meta.textContent = result + ' · ' + (round.verdict || 'ďalší vyhodnotí') + ' · od ' + shortText(round.source) + ' · vstup ' + formatPrice(round.entryPrice) + ' · výstup ' + formatPrice(round.exitPrice);
         item.append(name, meta);
@@ -721,7 +725,7 @@
     function missingEngine() {
       online = false;
       serverKnown = false;
-      text('status', 'Lokálny proces neodpovedá a motor stránky sa nenačítal. Spusti node chain-reader/src/serve.js a otvor http://127.0.0.1:8787.');
+      text('status', 'Motor sa nenačítal (súbor engine.js). Obnov stránku. Lokálne: cd chain-reader && npm start → http://localhost:8787.');
       text('gate-local', 'chýba proces');
       text('gate-rpc', 'nedostupné');
       text('gate-loop', 'nedostupné');

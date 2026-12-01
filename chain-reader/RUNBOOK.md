@@ -45,9 +45,10 @@ Tento dokument rozlišuje, čo je **reálne** (reťaz Solana + Helius), čo je *
 
 ## CTO — dva režimy behu
 
-### A) Hostená karta (`elite-desk`, statické súbory)
+### A) Hostená apka (Cursor publish, `chain-reader/desk`)
 
-- Beží **motor v prehliadači** (`desk/engine.js`).
+- Kompletný beh v prehliadači: **Helius** (krok 1) → **verejná adresa** (krok 2) → **Spustiť paper** (krok 3).
+- Beží **motor v prehliadači** (`desk/engine.js`); Helius RPC má CORS — volania idú priamo z karty.
 - Potrebuje **aspoň jeden Helius kľúč** a **verejnú adresu** v tom istom okne.
 - Karta musí **zostať otvorená** — po zatvorení slučka končí.
 - Kľúč je v **localStorage** tejto karty (riziko pri zdieľanom počítači).

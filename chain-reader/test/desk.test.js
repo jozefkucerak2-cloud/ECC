@@ -62,8 +62,10 @@ test('start without keys is refused and the page is served', async () => {
     assert.match(html, /Koho sledujeme/);
     assert.match(html, /Zatvorené pozície/);
     assert.match(html, /Vyhodnotenie/);
-    assert.match(html, /node chain-reader\/src\/serve\.js/);
-    assert.match(html, /127\.0\.0\.1:8787/);
+    assert.match(html, /npm start/);
+    assert.match(html, /localhost:8787/);
+    assert.match(html, /src="engine\.js"/);
+    assert.match(html, /Spustenie/);
     const engine = await fetch(`http://127.0.0.1:${port}/engine.js`);
     const script = await engine.text();
     assert.equal(engine.status, 200);
