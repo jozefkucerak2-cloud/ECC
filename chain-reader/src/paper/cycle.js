@@ -1,5 +1,7 @@
 'use strict';
 
+const { pollCreditsPerRound } = require('../helius-budget');
+
 const LIMITS = Object.freeze({
   maxOpenPositions: 5,
   maxOrdersPerDay: 15,
@@ -215,9 +217,28 @@ function readTarget(raw, nowSeconds, account, programId) {
   };
 }
 
+function tradesNotYetSeen(ledger, trades) {
+  const known = new Set();
+  for (const row of Object.values(ledger.wallets || {})) {
+    if (row && Array.isArray(row.seen)) {
+      for (const signature of row.seen) {
+        if (typeof signature === 'string') {
+          known.add(signature);
+        }
+      }
+    }
+  }
+  return (Array.isArray(trades) ? trades : []).filter((trade) => (
+    trade
+    && typeof trade.signature === 'string'
+    && !known.has(trade.signature)
+  ));
+}
+
 function runCycle(rawLedger, observation, nowSeconds, account) {
   let ledger = loadLedger(rawLedger);
   const incoming = Array.isArray(observation && observation.trades) ? observation.trades : [];
+  const fresh = tradesNotYetSeen(ledger, incoming);
   const wallets = incoming.reduce((next, trade) => absorb(next, trade), ledger.wallets);
   ledger = {
     ...ledger,
@@ -228,14 +249,20 @@ function runCycle(rawLedger, observation, nowSeconds, account) {
   const analyst = propose(best, nowSeconds);
   const skeptic = review(best, nowSeconds);
   const copy = skeptic.veto ? null : analyst.order;
-  const stopped = applyStops(ledger, incoming, nowSeconds);
+  const stopped = applyStops(ledger, fresh, nowSeconds);
   ledger = stopped.ledger;
+  const mirrored = applyMirrorExits(ledger, fresh, nowSeconds, account);
+  ledger = mirrored.ledger;
   const risk = govern(copy, ledger, nowSeconds, account);
   const executed = apply(risk, ledger, nowSeconds, account);
-  ledger = { ...executed.ledger, notice: noticeFor(stopped.closed, executed) };
+  ledger = { ...executed.ledger, notice: noticeFor(stopped, mirrored, executed) };
   const judgement = evaluateBook(ledger, nowSeconds);
+  const pollCredits = pollCreditsPerRound(LIMITS.minTraderSamples);
   const events = [
-    { role: 'reader', note: `${incoming.filter((trade) => trade && (trade.side === 'buy' || trade.side === 'sell')).length} čistých v tomto kole` },
+    {
+      role: 'reader',
+      note: `${incoming.filter((trade) => trade && (trade.side === 'buy' || trade.side === 'sell')).length} čistých swapov · ~${pollCredits} Helius kr toto kolo`,
+    },
     { role: 'analyst', note: analyst.note },
     { role: 'skeptic', note: skeptic.note },
     { role: 'ceo', note: skeptic.veto ? 'veto platí, limity sa nemenia' : 'návrh ide ďalej bez zmeny limitov' },
@@ -246,7 +273,9 @@ function runCycle(rawLedger, observation, nowSeconds, account) {
   ];
   const decision = stopped.closed
     ? 'paper stop zatvoril pozíciu v knihe'
-    : (ledger.halted && !risk.approved)
+    : mirrored.closed
+      ? 'profík predal — paper mirror zatvoril pozíciu'
+      : (ledger.halted && !risk.approved)
       ? risk.note
       : (skeptic.veto ? skeptic.note : executed.note);
   return { ledger, events, decision };
@@ -654,6 +683,12 @@ function propose(best, nowSeconds) {
     return { order: null, note: '30 vzoriek, ale bez overenia stability — len profíci idú do paper kopíry' };
   }
   const last = best.last;
+  if (last.side !== 'buy') {
+    return {
+      order: null,
+      note: 'vstup len pri buy profíka — predaj sleduje mirror z jeho sell na reťazi',
+    };
+  }
   const entryPrice = priceOf(last);
   const stopPrice = entryPrice == null ? null : entryPrice * (10_000 - LIMITS.stopBps) / 10_000;
   return {
@@ -771,6 +806,61 @@ function apply(risk, ledger, nowSeconds) {
   };
 }
 
+/** Zatvorí paper pozíciu, keď kopírovaný profík predá ten istý mint na reťazi (cena z tx). */
+function applyMirrorExits(ledger, trades, nowSeconds, account) {
+  if (!PUBLIC_ADDRESS.test(String(account || ''))) {
+    return { ledger, closed: false };
+  }
+  let positions = ledger.positions;
+  let orders = ledger.orders;
+  let closed = false;
+  const seenSigs = new Set(orders.map((order) => order.signature).filter(Boolean));
+  for (const trade of trades) {
+    if (trade.side !== 'sell' || typeof trade.mint !== 'string' || !trade.mint || typeof trade.address !== 'string') {
+      continue;
+    }
+    if (typeof trade.signature === 'string' && seenSigs.has(trade.signature)) {
+      continue;
+    }
+    const price = priceOf(trade);
+    if (price == null || !Number.isInteger(trade.blockTime)) {
+      continue;
+    }
+    const hitting = positions.filter((position) => position.account === account
+      && position.source === trade.address
+      && position.mint === trade.mint
+      && entryTime(position) != null
+      && trade.blockTime >= entryTime(position));
+    if (hitting.length === 0) {
+      continue;
+    }
+    closed = true;
+    const ids = new Set(hitting.map((position) => position.id));
+    positions = positions.filter((position) => !ids.has(position.id));
+    for (const position of hitting) {
+      orders = orders.concat({
+        id: `mirror:${position.id}:${trade.signature}`,
+        account,
+        source: trade.address,
+        mint: trade.mint,
+        side: 'sell',
+        signature: trade.signature,
+        blockTime: trade.blockTime,
+        entryPrice: position.entryPrice,
+        exitPrice: price,
+        units: position.units,
+        stakeUsd: position.stakeUsd,
+        recordedAt: nowSeconds,
+        mode: 'paper',
+      });
+    }
+    if (typeof trade.signature === 'string') {
+      seenSigs.add(trade.signature);
+    }
+  }
+  return { ledger: { ...ledger, positions, orders }, closed };
+}
+
 function applyStops(ledger, trades, nowSeconds) {
   let positions = ledger.positions;
   let orders = ledger.orders;
@@ -824,12 +914,15 @@ function entryTime(position) {
   return Number.isInteger(position.openedAt) ? position.openedAt : null;
 }
 
-function noticeFor(closed, executed) {
-  if (closed) {
-    return 'Stop zatvoril paper pozíciu v knihe. Na sieť nič nešlo. Telefón nie je zapojený.';
+function noticeFor(stopped, mirrored, executed) {
+  if (stopped.closed) {
+    return 'Stop zatvoril paper pozíciu v knihe (cena z reťaze). Na sieť nič nešlo. Telefón nie je zapojený.';
+  }
+  if (mirrored.closed) {
+    return 'Profík predal — paper mirror zatvoril pozíciu tou istou cenou z tx. Na sieť nič nešlo.';
   }
   if (executed.opened) {
-    return 'Paper buy je na našej adrese. Stop je 15 % pod vstupom. Telefón nie je zapojený.';
+    return `Paper buy ${LIMITS.paperStakeUsd} USD pri vstupnej cene z tx profíka. Stop ${LIMITS.stopBps / 100} % pod vstupom. Na sieť nič nešlo.`;
   }
   return 'Bez nového paper zápisu. Telefón nie je zapojený.';
 }
@@ -869,7 +962,8 @@ function summarizePaper(ledger) {
       if (entry) {
         open.delete(entry.id);
       }
-      rounds.push(closedRound(entry, order, 'sell', finite(order.entryPrice)));
+      const exitPrice = finite(order.exitPrice) ?? finite(order.entryPrice);
+      rounds.push(closedRound(entry, order, 'sell', exitPrice));
       continue;
     }
     if (order.side !== 'stop' || typeof order.id !== 'string' || !order.id.startsWith('stop:')) {

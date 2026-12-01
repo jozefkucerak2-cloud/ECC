@@ -21,17 +21,9 @@ const PROJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const BOOK_KEY = 'elite-desk-book';
 const SECRET_KEY = 'elite-desk-secrets';
 
-const ROLES = Object.freeze([
-  { id: 'reader', name: 'Čítač', detail: 'Sťahuje pump swapy z reťaze (Helius). Každý swap = buy/sell + cena. Bez peňaženky na desk sa nečíta.' },
-  { id: 'analyst', name: 'Analytik', detail: 'Počíta PnL peňaženiek (FIFO buy→sell na minte), zostaví rebríček podľa priemeru a max kola. Kopíruje len overeného profíka s kladným PnL.' },
-  { id: 'skeptic', name: 'Skeptik', detail: 'Zamietne vzorku pod 30, junk/smažku, neovereného profíka, nejasný smer a udalosť staršiu ako 60 sekúnd.' },
-  { id: 'ceo', name: 'CEO', detail: 'Návrh posunie ďalej. Limity nezmení a veto neprepíše.' },
-  { id: 'risk', name: 'Risk governor', detail: 'Kapitál 500 USD paper, 100 USD na kopíru profíka, max 5 otvorených pozícií a 15 nákupov/deň. Stop 15 % pod vstupom. Live odoslanie nie je zapnuté.' },
-  { id: 'executor', name: 'Executor', detail: 'Zapíše paper príkaz na našu verejnú adresu. Na sieť nič neposiela.' },
-  { id: 'evaluator', name: 'Vyhodnotenie', detail: 'Zhrnie rebríček (PnL z reťaze) a naše paper obchody — zisk/strata knihy, nie život profíka.' },
-  { id: 'notifier', name: 'Hlásenie', detail: 'Samostatný riadok na tejto ploche. Telefón sa zapojí až po zvolení kanála.' },
-  { id: 'wallet', name: 'Phantom', detail: 'Ostáva odpojená. Live podpis nie je v tomto behu.' },
-]);
+const { deskRoles } = require('./agent-brief');
+
+const ROLES = deskRoles();
 
 function createBrowserDesk(options = {}) {
   const fetchImpl = options.fetch || globalThis.fetch;

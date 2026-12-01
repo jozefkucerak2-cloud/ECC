@@ -300,6 +300,29 @@ function proTradesSingleMint(count = 30, mint = MINT, blockTime = NOW) {
   });
 }
 
+test('mirror closes paper when copied pro sells on chain', () => {
+  const opened = runCycle(emptyLedger(), { trades: proTradesSingleMint(30, MINT) }, NOW, OUR);
+  const source = opened.ledger.positions[0].source;
+  const mint = opened.ledger.positions[0].mint;
+  const closed = runCycle(opened.ledger, {
+    trades: [{
+      signature: 'pro-sell-mirror',
+      address: source,
+      side: 'sell',
+      mint,
+      blockTime: NOW + 2,
+      solLamports: 2_000_000,
+      tokenRaw: '1000000',
+    }],
+  }, NOW + 2, OUR);
+  assert.equal(closed.ledger.positions.length, 0);
+  assert.ok(closed.ledger.orders.some((order) => order.side === 'sell' && String(order.id).startsWith('mirror:')));
+  assert.match(closed.decision, /mirror|profík predal/);
+  const summary = summarizePaper(closed.ledger);
+  assert.equal(summary.closed, 1);
+  assert.equal(summary.open, 0);
+});
+
 test('a price through the stop closes the paper row and the notice is its own line', () => {
   const opened = runCycle(emptyLedger(), { trades: proTradesSingleMint(30, MINT) }, NOW, OUR);
   const positionMint = opened.ledger.positions[0].mint;

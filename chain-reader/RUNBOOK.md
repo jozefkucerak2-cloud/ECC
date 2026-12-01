@@ -32,6 +32,25 @@ Tento dokument rozlišuje, čo je **reálne** (reťaz Solana + Helius), čo je *
 
 **Paper / live:** kopíra je **len v knihe**; `sendTransaction` je zablokovaný.
 
+**Paper ako real (bez sieťového sendu):**
+
+| Správanie | Zdroj |
+|-----------|--------|
+| Vstup buy | Rovnaká **cena SOL/token** ako v tx profíka (okamžite po buy signále ≤60 s) |
+| Výstup sell | **Mirror** — keď profík predá rovnaký mint na reťazi |
+| Stop | **15 %** pod vstupom, trigger z **reálnej** ceny v ďalších swapoch na tom minte |
+| PnL knihy | `(exit−entry)/entry` × stake **100 USD**, fond **500 USD** |
+
+**Helius — všetci agenti (zdieľaný brief v `src/agent-brief.js`):**
+
+| Položka | Hodnota |
+|---------|---------|
+| Mesačný plán | **1 000 000** kreditov / kľúč |
+| Použiteľných (5 % rezerva) | **950 000** |
+| Jedno paper kolo | **31** kreditov (1 + 30) |
+| Pacing (1 kľúč) | ~**85 s** |
+| Max kôl / mesiac / kľúč | ~**30 645** |
+
 ## CEO — čo produkt dnes robí
 
 | Vrstva | Stav |

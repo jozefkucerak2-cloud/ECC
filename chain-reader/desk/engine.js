@@ -467,10 +467,47 @@ var EliteEngine = (() => {
     }
   });
 
+  // src/helius-budget.js
+  var require_helius_budget = __commonJS({
+    "src/helius-budget.js"(exports, module) {
+      "use strict";
+      var MONTHLY_CREDITS = 1e6;
+      var CREDIT_RESERVE_RATIO = 0.05;
+      var USABLE_MONTHLY_CREDITS = Math.floor(MONTHLY_CREDITS * (1 - CREDIT_RESERVE_RATIO));
+      var CYCLE_DAYS = 30;
+      var MONTH_MS = CYCLE_DAYS * 24 * 60 * 60 * 1e3;
+      var PER_SIGNATURE_ROUND = 1;
+      var PER_TRANSACTION = 1;
+      function pollCreditsPerRound(signatureLimit = 30) {
+        const limit = Number.isInteger(signatureLimit) && signatureLimit > 0 ? signatureLimit : 30;
+        return PER_SIGNATURE_ROUND + limit * PER_TRANSACTION;
+      }
+      function paceMsBetweenPolls(keyCount = 1, signatureLimit = 30) {
+        const poll = pollCreditsPerRound(signatureLimit);
+        const perKey = Math.ceil(poll * MONTH_MS / USABLE_MONTHLY_CREDITS);
+        return Math.ceil(perKey / Math.max(1, keyCount));
+      }
+      function maxPollsPerKeyPerMonth(signatureLimit = 30) {
+        return Math.floor(USABLE_MONTHLY_CREDITS / pollCreditsPerRound(signatureLimit));
+      }
+      module.exports = {
+        MONTHLY_CREDITS,
+        CREDIT_RESERVE_RATIO,
+        USABLE_MONTHLY_CREDITS,
+        CYCLE_DAYS,
+        MONTH_MS,
+        pollCreditsPerRound,
+        paceMsBetweenPolls,
+        maxPollsPerKeyPerMonth
+      };
+    }
+  });
+
   // src/paper/cycle.js
   var require_cycle = __commonJS({
     "src/paper/cycle.js"(exports, module) {
       "use strict";
+      var { pollCreditsPerRound } = require_helius_budget();
       var LIMITS = Object.freeze({
         maxOpenPositions: 5,
         maxOrdersPerDay: 15,
@@ -663,9 +700,23 @@ var EliteEngine = (() => {
           tip: true
         };
       }
+      function tradesNotYetSeen(ledger, trades) {
+        const known = /* @__PURE__ */ new Set();
+        for (const row of Object.values(ledger.wallets || {})) {
+          if (row && Array.isArray(row.seen)) {
+            for (const signature of row.seen) {
+              if (typeof signature === "string") {
+                known.add(signature);
+              }
+            }
+          }
+        }
+        return (Array.isArray(trades) ? trades : []).filter((trade) => trade && typeof trade.signature === "string" && !known.has(trade.signature));
+      }
       function runCycle(rawLedger, observation, nowSeconds, account) {
         let ledger = loadLedger(rawLedger);
         const incoming = Array.isArray(observation && observation.trades) ? observation.trades : [];
+        const fresh = tradesNotYetSeen(ledger, incoming);
         const wallets = incoming.reduce((next, trade) => absorb(next, trade), ledger.wallets);
         ledger = {
           ...ledger,
@@ -676,14 +727,20 @@ var EliteEngine = (() => {
         const analyst = propose(best, nowSeconds);
         const skeptic = review(best, nowSeconds);
         const copy = skeptic.veto ? null : analyst.order;
-        const stopped = applyStops(ledger, incoming, nowSeconds);
+        const stopped = applyStops(ledger, fresh, nowSeconds);
         ledger = stopped.ledger;
+        const mirrored = applyMirrorExits(ledger, fresh, nowSeconds, account);
+        ledger = mirrored.ledger;
         const risk = govern(copy, ledger, nowSeconds, account);
         const executed = apply(risk, ledger, nowSeconds, account);
-        ledger = { ...executed.ledger, notice: noticeFor(stopped.closed, executed) };
+        ledger = { ...executed.ledger, notice: noticeFor(stopped, mirrored, executed) };
         const judgement = evaluateBook(ledger, nowSeconds);
+        const pollCredits = pollCreditsPerRound(LIMITS.minTraderSamples);
         const events = [
-          { role: "reader", note: `${incoming.filter((trade) => trade && (trade.side === "buy" || trade.side === "sell")).length} \u010Dist\xFDch v tomto kole` },
+          {
+            role: "reader",
+            note: `${incoming.filter((trade) => trade && (trade.side === "buy" || trade.side === "sell")).length} \u010Dist\xFDch swapov \xB7 ~${pollCredits} Helius kr toto kolo`
+          },
           { role: "analyst", note: analyst.note },
           { role: "skeptic", note: skeptic.note },
           { role: "ceo", note: skeptic.veto ? "veto plat\xED, limity sa nemenia" : "n\xE1vrh ide \u010Falej bez zmeny limitov" },
@@ -692,7 +749,7 @@ var EliteEngine = (() => {
           { role: "evaluator", note: judgement.verdict },
           { role: "notifier", note: ledger.notice }
         ];
-        const decision = stopped.closed ? "paper stop zatvoril poz\xEDciu v knihe" : ledger.halted && !risk.approved ? risk.note : skeptic.veto ? skeptic.note : executed.note;
+        const decision = stopped.closed ? "paper stop zatvoril poz\xEDciu v knihe" : mirrored.closed ? "prof\xEDk predal \u2014 paper mirror zatvoril poz\xEDciu" : ledger.halted && !risk.approved ? risk.note : skeptic.veto ? skeptic.note : executed.note;
         return { ledger, events, decision };
       }
       function walletsFromTrades(trades) {
@@ -1036,6 +1093,12 @@ var EliteEngine = (() => {
           return { order: null, note: "30 vzoriek, ale bez overenia stability \u2014 len prof\xEDci id\xFA do paper kop\xEDry" };
         }
         const last = best.last;
+        if (last.side !== "buy") {
+          return {
+            order: null,
+            note: "vstup len pri buy prof\xEDka \u2014 predaj sleduje mirror z jeho sell na re\u0165azi"
+          };
+        }
         const entryPrice = priceOf(last);
         const stopPrice = entryPrice == null ? null : entryPrice * (1e4 - LIMITS.stopBps) / 1e4;
         return {
@@ -1148,6 +1211,55 @@ var EliteEngine = (() => {
           opened: order.side === "buy"
         };
       }
+      function applyMirrorExits(ledger, trades, nowSeconds, account) {
+        if (!PUBLIC_ADDRESS.test(String(account || ""))) {
+          return { ledger, closed: false };
+        }
+        let positions = ledger.positions;
+        let orders = ledger.orders;
+        let closed = false;
+        const seenSigs = new Set(orders.map((order) => order.signature).filter(Boolean));
+        for (const trade of trades) {
+          if (trade.side !== "sell" || typeof trade.mint !== "string" || !trade.mint || typeof trade.address !== "string") {
+            continue;
+          }
+          if (typeof trade.signature === "string" && seenSigs.has(trade.signature)) {
+            continue;
+          }
+          const price = priceOf(trade);
+          if (price == null || !Number.isInteger(trade.blockTime)) {
+            continue;
+          }
+          const hitting = positions.filter((position) => position.account === account && position.source === trade.address && position.mint === trade.mint && entryTime(position) != null && trade.blockTime >= entryTime(position));
+          if (hitting.length === 0) {
+            continue;
+          }
+          closed = true;
+          const ids = new Set(hitting.map((position) => position.id));
+          positions = positions.filter((position) => !ids.has(position.id));
+          for (const position of hitting) {
+            orders = orders.concat({
+              id: `mirror:${position.id}:${trade.signature}`,
+              account,
+              source: trade.address,
+              mint: trade.mint,
+              side: "sell",
+              signature: trade.signature,
+              blockTime: trade.blockTime,
+              entryPrice: position.entryPrice,
+              exitPrice: price,
+              units: position.units,
+              stakeUsd: position.stakeUsd,
+              recordedAt: nowSeconds,
+              mode: "paper"
+            });
+          }
+          if (typeof trade.signature === "string") {
+            seenSigs.add(trade.signature);
+          }
+        }
+        return { ledger: { ...ledger, positions, orders }, closed };
+      }
       function applyStops(ledger, trades, nowSeconds) {
         let positions = ledger.positions;
         let orders = ledger.orders;
@@ -1195,12 +1307,15 @@ var EliteEngine = (() => {
         }
         return Number.isInteger(position.openedAt) ? position.openedAt : null;
       }
-      function noticeFor(closed, executed) {
-        if (closed) {
-          return "Stop zatvoril paper poz\xEDciu v knihe. Na sie\u0165 ni\u010D ne\u0161lo. Telef\xF3n nie je zapojen\xFD.";
+      function noticeFor(stopped, mirrored, executed) {
+        if (stopped.closed) {
+          return "Stop zatvoril paper poz\xEDciu v knihe (cena z re\u0165aze). Na sie\u0165 ni\u010D ne\u0161lo. Telef\xF3n nie je zapojen\xFD.";
+        }
+        if (mirrored.closed) {
+          return "Prof\xEDk predal \u2014 paper mirror zatvoril poz\xEDciu tou istou cenou z tx. Na sie\u0165 ni\u010D ne\u0161lo.";
         }
         if (executed.opened) {
-          return "Paper buy je na na\u0161ej adrese. Stop je 15 % pod vstupom. Telef\xF3n nie je zapojen\xFD.";
+          return `Paper buy ${LIMITS.paperStakeUsd} USD pri vstupnej cene z tx prof\xEDka. Stop ${LIMITS.stopBps / 100} % pod vstupom. Na sie\u0165 ni\u010D ne\u0161lo.`;
         }
         return "Bez nov\xE9ho paper z\xE1pisu. Telef\xF3n nie je zapojen\xFD.";
       }
@@ -1236,7 +1351,8 @@ var EliteEngine = (() => {
             if (entry2) {
               open.delete(entry2.id);
             }
-            rounds.push(closedRound(entry2, order, "sell", finite(order.entryPrice)));
+            const exitPrice2 = finite(order.exitPrice) ?? finite(order.entryPrice);
+            rounds.push(closedRound(entry2, order, "sell", exitPrice2));
             continue;
           }
           if (order.side !== "stop" || typeof order.id !== "string" || !order.id.startsWith("stop:")) {
@@ -1445,38 +1561,89 @@ var EliteEngine = (() => {
     }
   });
 
-  // src/helius-budget.js
-  var require_helius_budget = __commonJS({
-    "src/helius-budget.js"(exports, module) {
+  // src/agent-brief.js
+  var require_agent_brief = __commonJS({
+    "src/agent-brief.js"(exports, module) {
       "use strict";
-      var MONTHLY_CREDITS = 1e6;
-      var CREDIT_RESERVE_RATIO = 0.05;
-      var USABLE_MONTHLY_CREDITS = Math.floor(MONTHLY_CREDITS * (1 - CREDIT_RESERVE_RATIO));
-      var CYCLE_DAYS = 30;
-      var MONTH_MS = CYCLE_DAYS * 24 * 60 * 60 * 1e3;
-      var PER_SIGNATURE_ROUND = 1;
-      var PER_TRANSACTION = 1;
-      function pollCreditsPerRound(signatureLimit = 30) {
-        const limit = Number.isInteger(signatureLimit) && signatureLimit > 0 ? signatureLimit : 30;
-        return PER_SIGNATURE_ROUND + limit * PER_TRANSACTION;
-      }
-      function paceMsBetweenPolls(keyCount = 1, signatureLimit = 30) {
-        const poll = pollCreditsPerRound(signatureLimit);
-        const perKey = Math.ceil(poll * MONTH_MS / USABLE_MONTHLY_CREDITS);
-        return Math.ceil(perKey / Math.max(1, keyCount));
-      }
-      function maxPollsPerKeyPerMonth(signatureLimit = 30) {
-        return Math.floor(USABLE_MONTHLY_CREDITS / pollCreditsPerRound(signatureLimit));
-      }
-      module.exports = {
+      var {
         MONTHLY_CREDITS,
-        CREDIT_RESERVE_RATIO,
         USABLE_MONTHLY_CREDITS,
-        CYCLE_DAYS,
-        MONTH_MS,
+        CREDIT_RESERVE_RATIO,
         pollCreditsPerRound,
         paceMsBetweenPolls,
         maxPollsPerKeyPerMonth
+      } = require_helius_budget();
+      var { LIMITS } = require_cycle();
+      var SIGNATURE_LIMIT = LIMITS.minTraderSamples;
+      var POLL_CREDITS = pollCreditsPerRound(SIGNATURE_LIMIT);
+      var PACE_MS_ONE_KEY = paceMsBetweenPolls(1, SIGNATURE_LIMIT);
+      var MAX_POLLS_MONTH = maxPollsPerKeyPerMonth(SIGNATURE_LIMIT);
+      var HELIUS_BRIEF = Object.freeze({
+        monthlyCredits: MONTHLY_CREDITS,
+        usableCredits: USABLE_MONTHLY_CREDITS,
+        reserveRatio: CREDIT_RESERVE_RATIO,
+        creditsPerPoll: POLL_CREDITS,
+        pollRpcBreakdown: "1\xD7 getSignaturesForAddress + 30\xD7 getTransaction (1 kredit/volanie)",
+        paceSecSingleKey: Math.round(PACE_MS_ONE_KEY / 1e3),
+        paceSecTripleKey: Math.round(paceMsBetweenPolls(3, SIGNATURE_LIMIT) / 1e3),
+        maxPollsPerKeyPerMonth: MAX_POLLS_MONTH
+      });
+      function deskRoles() {
+        const h = HELIUS_BRIEF;
+        const p = LIMITS;
+        const creditLine = `${h.usableCredits.toLocaleString("sk-SK")} pou\u017Eite\u013En\xFDch kr/mes (rezerva ${Math.round(h.reserveRatio * 100)} %) \xB7 ${h.creditsPerPoll} kr/kolo \xB7 ~${h.paceSecSingleKey} s pacing (1 k\u013E\xFA\u010D)`;
+        return Object.freeze([
+          {
+            id: "reader",
+            name: "\u010C\xEDta\u010D",
+            detail: `Helius: ${creditLine}. ${h.pollRpcBreakdown}. V\u017Edy re\xE1lne swapy z mainnet, nie simulovan\xE9 kurzy.`
+          },
+          {
+            id: "analyst",
+            name: "Analytik",
+            detail: `PnL pe\u0148a\u017Eeniek FIFO (cie\u013E ${p.pnlHistoryMinClassified} swapov). Kop\xEDra len prof\xEDka \u2265${p.minAvgRoundBpsForCopy / 100} % priemer / \u2265${p.minPeakRoundBpsForCopy / 100} % max kolo.`
+          },
+          {
+            id: "skeptic",
+            name: "Skeptik",
+            detail: `Veto: junk, vzorka <${p.minTraderSamples}, sign\xE1l >${p.maxEventAgeSec} s, PnL pod prahom. Knows budget: ${h.creditsPerPoll} kr/kolo.`
+          },
+          {
+            id: "ceo",
+            name: "CEO",
+            detail: `Limity fond ${p.paperBankUsd} USD, stake ${p.paperStakeUsd} USD, ${h.maxPollsPerKeyPerMonth} max k\xF4l/mes/k\u013E\xFA\u010D \u2014 nemen\xED sa po\u010Das behu.`
+          },
+          {
+            id: "risk",
+            name: "Risk governor",
+            detail: `${p.paperBankUsd} USD paper, ${p.paperStakeUsd} USD/kop\xEDra, max ${p.maxOpenPositions} poz\xEDci\xED, ${p.maxOrdersPerDay}/de\u0148, stop ${p.stopBps / 100} %. Vo\u013En\xFD kapit\xE1l pred nov\xFDm buy.`
+          },
+          {
+            id: "executor",
+            name: "Executor",
+            detail: "Paper buy pri buy sign\xE1le prof\xEDka (cena z tx, stake 100 USD). Paper sell ke\u010F prof\xEDk pred\xE1 (mirror) alebo stop z re\xE1lnej ceny. Na sie\u0165 ni\u010D nejde."
+          },
+          {
+            id: "evaluator",
+            name: "Vyhodnotenie",
+            detail: "\u010Cist\xFD PnL na\u0161ej knihy vs kapit\xE1l 500 USD \u2014 vstup/v\xFDstup z re\xE1lnych cien v swapoch, nie burza."
+          },
+          {
+            id: "notifier",
+            name: "Hl\xE1senie",
+            detail: "Stav na desk; kredity Helius v hlavi\u010Dke metrics."
+          },
+          {
+            id: "wallet",
+            name: "Phantom",
+            detail: "Len verejn\xE1 adresa pre paper knihu. Podpis a live send vypnut\xE9."
+          }
+        ]);
+      }
+      module.exports = {
+        HELIUS_BRIEF,
+        POLL_CREDITS,
+        deskRoles
       };
     }
   });
@@ -1503,17 +1670,8 @@ var EliteEngine = (() => {
       var PROJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       var BOOK_KEY = "elite-desk-book";
       var SECRET_KEY = "elite-desk-secrets";
-      var ROLES = Object.freeze([
-        { id: "reader", name: "\u010C\xEDta\u010D", detail: "S\u0165ahuje pump swapy z re\u0165aze (Helius). Ka\u017Ed\xFD swap = buy/sell + cena. Bez pe\u0148a\u017Eenky na desk sa ne\u010D\xEDta." },
-        { id: "analyst", name: "Analytik", detail: "Po\u010D\xEDta PnL pe\u0148a\u017Eeniek (FIFO buy\u2192sell na minte), zostav\xED rebr\xED\u010Dek pod\u013Ea priemeru a max kola. Kop\xEDruje len overen\xE9ho prof\xEDka s kladn\xFDm PnL." },
-        { id: "skeptic", name: "Skeptik", detail: "Zamietne vzorku pod 30, junk/sma\u017Eku, neoveren\xE9ho prof\xEDka, nejasn\xFD smer a udalos\u0165 star\u0161iu ako 60 sek\xFAnd." },
-        { id: "ceo", name: "CEO", detail: "N\xE1vrh posunie \u010Falej. Limity nezmen\xED a veto neprep\xED\u0161e." },
-        { id: "risk", name: "Risk governor", detail: "Kapit\xE1l 500 USD paper, 100 USD na kop\xEDru prof\xEDka, max 5 otvoren\xFDch poz\xEDci\xED a 15 n\xE1kupov/de\u0148. Stop 15 % pod vstupom. Live odoslanie nie je zapnut\xE9." },
-        { id: "executor", name: "Executor", detail: "Zap\xED\u0161e paper pr\xEDkaz na na\u0161u verejn\xFA adresu. Na sie\u0165 ni\u010D neposiela." },
-        { id: "evaluator", name: "Vyhodnotenie", detail: "Zhrnie rebr\xED\u010Dek (PnL z re\u0165aze) a na\u0161e paper obchody \u2014 zisk/strata knihy, nie \u017Eivot prof\xEDka." },
-        { id: "notifier", name: "Hl\xE1senie", detail: "Samostatn\xFD riadok na tejto ploche. Telef\xF3n sa zapoj\xED a\u017E po zvolen\xED kan\xE1la." },
-        { id: "wallet", name: "Phantom", detail: "Ost\xE1va odpojen\xE1. Live podpis nie je v tomto behu." }
-      ]);
+      var { deskRoles } = require_agent_brief();
+      var ROLES = deskRoles();
       function createBrowserDesk(options = {}) {
         const fetchImpl = options.fetch || globalThis.fetch;
         const storage = options.storage || null;
